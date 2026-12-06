@@ -26,6 +26,12 @@ export interface SubmissionSummary {
 
 // 状態は「一番進んだ挑戦」で決める: 採点済みが1回でもあれば採点済み、なければ提出済み(採点待ち)、
 // なければ解答中、挑戦が無ければ未着手。
+export function submissionStateOf(attempts: Pick<AttemptRow, 'status'>[]): SubmissionState {
+  if (attempts.some(a => a.status === 'graded')) return 'graded';
+  if (attempts.some(a => a.status === 'submitted')) return 'submitted';
+  return attempts.length > 0 ? 'in_progress' : 'not_started';
+}
+
 export function summarizeSubmissions(studentIds: string[], attempts: AttemptRow[]): SubmissionSummary {
   const byStudent = new Map<string, AttemptRow[]>();
   for (const a of attempts) {
@@ -41,11 +47,7 @@ export function summarizeSubmissions(studentIds: string[], attempts: AttemptRow[
   const rows = ids.map((studentId): StudentSubmission => {
     const list = byStudent.get(studentId) ?? [];
     const graded = list.filter(a => a.status === 'graded');
-    const state: SubmissionState =
-      graded.length > 0 ? 'graded'
-      : list.some(a => a.status === 'submitted') ? 'submitted'
-      : list.length > 0 ? 'in_progress'
-      : 'not_started';
+    const state = submissionStateOf(list);
     counts[state]++;
 
     const scores = graded.map(a => a.score).filter((s): s is number => typeof s === 'number');

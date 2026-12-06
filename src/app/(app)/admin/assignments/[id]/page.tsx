@@ -36,7 +36,7 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
       .single(),
     supabase
       .from('problem_attempts')
-      .select('student_id, status, score, started_at, submitted_at')
+      .select('id, student_id, status, score, started_at, submitted_at')
       .eq('assignment_id', id),
   ]);
   if (profile?.role !== 'admin' && profile?.role !== 'teacher') redirect('/');
@@ -69,6 +69,16 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
   if (missing.length > 0) {
     const { data: extra } = await supabase.from('profiles').select(studentSelect).in('id', missing);
     for (const e of (extra || []) as unknown as StudentRow[]) known.set(e.id, e);
+  }
+
+  // 生徒ごとの、見せる挑戦(提出済みの最新、なければ解答中のもの)
+  const latestAttemptByStudent = new Map<string, string>();
+  for (const a of [...((attempts || []) as (AttemptRow & { id: string })[])].sort((x, y) => {
+    const kx = x.submitted_at ?? '';
+    const ky = y.submitted_at ?? '';
+    return kx === ky ? (x.started_at < y.started_at ? -1 : 1) : kx < ky ? -1 : 1;
+  })) {
+    latestAttemptByStudent.set(a.student_id, a.id);
   }
 
   const title = (assignment.problem_decks as unknown as { title: string } | null)?.title || '(タイトル未設定)';
@@ -117,7 +127,7 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
             return (
               <div key={r.studentId} className="flex items-center justify-between px-6 py-3 gap-4">
                 <div className="min-w-0">
-                  <p className="font-bold text-sm text-slate-700 dark:text-slate-200 truncate">{st?.name ?? '(不明な生徒)'}</p>
+                  <Link href={`/admin/student/${r.studentId}`} className="font-bold text-sm text-slate-700 dark:text-slate-200 hover:text-brand-600 truncate block">{st?.name ?? '(不明な生徒)'}</Link>
                   <p className="text-[10px] text-slate-400">
                     <span className="font-mono">{st?.student_id}</span>
                     {isAdmin && st?.organizations?.name && ` ・ ${st.organizations.name}`}
@@ -132,6 +142,9 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
                   <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold w-16 text-center ${STATE_STYLE[r.state]}`}>
                     {STATE_LABEL[r.state]}
                   </span>
+                  {latestAttemptByStudent.has(r.studentId) ? (
+                    <Link href={`/admin/attempts/${latestAttemptByStudent.get(r.studentId)}`} className="text-[10px] font-bold text-brand-600 hover:underline w-12 text-right">解答 →</Link>
+                  ) : <span className="w-12" />}
                 </div>
               </div>
             );

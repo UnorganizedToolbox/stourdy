@@ -9,6 +9,9 @@ import GradeRegisterForm from "../../components/GradeRegisterForm";
 import PomodoroStatsSwitcher from "../../../components/PomodoroStatsSwitcher";
 import { loadPomodoroAnalytics } from "@/lib/pomodoroAnalyticsLoader";
 import { formatJstDate } from "@/lib/formatDate";
+import type { ExamRecord } from "@/lib/examRecords";
+import AssignmentResultsCard from "./AssignmentResultsCard";
+import ExamRecordsPanel from "../../../records/ExamRecordsPanel";
 
 export default async function StudentDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -26,12 +29,14 @@ export default async function StudentDetailPage(props: { params: Promise<{ id: s
     { data: organizations },
     { data: diagnostics },
     { data: questions },
+    { data: examRecords },
   ] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
     supabase.from('profiles').select('*').eq('id', studentId).single(),
     supabase.from('organizations').select('id, name').order('name'),
     supabase.from('diagnostic_results').select('*').eq('student_uuid', studentId).order('created_at', { ascending: false }),
     supabase.from('questions').select('*').eq('student_uuid', studentId).order('created_at', { ascending: false }),
+    supabase.from('exam_records').select('id, student_id, title, category, subject, score, max_score, average_score, taken_on, note').eq('student_id', studentId).order('taken_on', { ascending: false }),
   ]);
 
   if (adminProfile?.role !== 'admin' && adminProfile?.role !== 'teacher') redirect('/');
@@ -172,6 +177,13 @@ export default async function StudentDetailPage(props: { params: Promise<{ id: s
           </div>
         </div>
       </div>
+
+      {student.role === 'student' && (
+        <>
+          <AssignmentResultsCard supabase={supabase} student={{ id: student.id, organization_id: student.organization_id, created_at: student.created_at }} />
+          <ExamRecordsPanel records={(examRecords || []) as ExamRecord[]} studentId={student.id} />
+        </>
+      )}
 
       {student.role === 'student' && <PomodoroStatsSwitcher analytics={pomodoroAnalytics} showFocusScore />}
     </section>
