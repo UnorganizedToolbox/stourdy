@@ -1,4 +1,4 @@
-// 四則演算(+ - * /)・剰余(%)・括弧・変数参照のみをサポートする式パーサー/評価器。
+// 四則演算(+ - * /)・剰余(%)・累乗(^)・括弧・変数参照のみをサポートする式パーサー/評価器。
 // 範囲式(min/max)・制約・問題文中の {{式}} すべてで共通して使う。
 // sqrt 等の関数は対象外(問題文中では Typst 構文としてそのまま書けるため不要)。
 
@@ -6,12 +6,12 @@ export type Expr =
   | { kind: 'num'; value: number }
   | { kind: 'var'; name: string }
   | { kind: 'neg'; expr: Expr }
-  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%'; left: Expr; right: Expr };
+  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^'; left: Expr; right: Expr };
 
 type Token =
   | { type: 'num'; value: number }
   | { type: 'ident'; value: string }
-  | { type: 'punct'; value: '+' | '-' | '*' | '/' | '%' | '(' | ')' };
+  | { type: 'punct'; value: '+' | '-' | '*' | '/' | '%' | '^' | '(' | ')' };
 
 function tokenize(src: string): Token[] {
   const tokens: Token[] = [];
@@ -39,8 +39,8 @@ function tokenize(src: string): Token[] {
       i = j;
       continue;
     }
-    if ('+-*/%()'.includes(c)) {
-      tokens.push({ type: 'punct', value: c as '+' | '-' | '*' | '/' | '%' | '(' | ')' });
+    if ('+-*/%^()'.includes(c)) {
+      tokens.push({ type: 'punct', value: c as '+' | '-' | '*' | '/' | '%' | '^' | '(' | ')' });
       i++;
       continue;
     }
@@ -103,7 +103,17 @@ class Parser {
     if (this.consumePunct('+')) {
       return this.parseUnary();
     }
-    return this.parsePrimary();
+    return this.parsePower();
+  }
+
+  // 累乗は単項マイナスより強く、右結合(数学の慣習: -2^2 = -4、2^3^2 = 2^9)。
+  // 指数側には単項マイナスを許す(2^-3)。
+  private parsePower(): Expr {
+    const base = this.parsePrimary();
+    if (this.consumePunct('^')) {
+      return { kind: 'bin', op: '^', left: base, right: this.parseUnary() };
+    }
+    return base;
   }
 
   private parsePrimary(): Expr {
@@ -169,6 +179,12 @@ export function evaluate(expr: Expr, scope: Record<string, number>): number {
           if (!Number.isInteger(l) || !Number.isInteger(r)) throw new Error('剰余(%)は整数どうしにのみ使えます');
           if (r === 0) throw new Error('ゼロ除算です');
           return l - r * Math.floor(l / r);
+        case '^': {
+          if (l === 0 && r < 0) throw new Error('ゼロ除算です');
+          const v = Math.pow(l, r);
+          if (!Number.isFinite(v)) throw new Error(`累乗の値が実数になりません: ${l}^${r}`);
+          return v;
+        }
       }
     }
   }
