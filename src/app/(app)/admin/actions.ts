@@ -599,3 +599,31 @@ export async function registerGrade(formData: FormData) {
   revalidatePath(`/admin/student/${studentId}`);
   revalidatePath('/');
 }
+
+// ========== 週次の学習分析(管理者) ==========
+
+// 前の週の分析を今すぐ作る。生徒1人、または団体の全員。固定された団体でも作り直す。
+export async function generateWeeklyReportNow(target: { studentId?: string; organizationId?: string }) {
+  await verifyAdmin();
+  if (!target.studentId && !target.organizationId) throw new Error('対象を指定してください');
+  const { generateWeeklyReports } = await import('@/lib/weeklyReport/generate');
+  const { previousWeekStart } = await import('@/lib/weeklyReport/summary');
+  const result = await generateWeeklyReports(createAdminClient(), {
+    weekStart: previousWeekStart(new Date()),
+    studentIds: target.studentId ? [target.studentId] : undefined,
+    organizationId: target.organizationId,
+    force: true,
+    deadlineMs: Date.now() + 50_000,
+  });
+  if (target.studentId) revalidatePath(`/admin/student/${target.studentId}`);
+  revalidatePath('/admin/organizations');
+  return result;
+}
+
+// 団体の分析を固定する(テスト用の団体で、一度作った分析を見本として残すため)
+export async function setOrganizationAiFrozen(organizationId: string, frozen: boolean) {
+  const supabase = await verifyAdmin();
+  const { error } = await supabase.from('organizations').update({ ai_report_frozen: frozen }).eq('id', organizationId);
+  if (error) throw new Error(`更新に失敗しました: ${error.message}`);
+  revalidatePath('/admin/organizations');
+}

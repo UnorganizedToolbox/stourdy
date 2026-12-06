@@ -12,6 +12,9 @@ import { formatJstDate } from "@/lib/formatDate";
 import type { ExamRecord } from "@/lib/examRecords";
 import AssignmentResultsCard from "./AssignmentResultsCard";
 import ExamRecordsPanel from "../../../records/ExamRecordsPanel";
+import WeeklyReportCard from "../../../components/WeeklyReportCard";
+import { GenerateReportButton } from "../../components/WeeklyReportAdminControls";
+import { WEEKLY_REPORT_COLUMNS, type WeeklyReportRow } from "@/lib/weeklyReport/types";
 
 export default async function StudentDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -30,6 +33,7 @@ export default async function StudentDetailPage(props: { params: Promise<{ id: s
     { data: diagnostics },
     { data: questions },
     { data: examRecords },
+    { data: latestReport },
   ] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
     supabase.from('profiles').select('*').eq('id', studentId).single(),
@@ -37,6 +41,7 @@ export default async function StudentDetailPage(props: { params: Promise<{ id: s
     supabase.from('diagnostic_results').select('*').eq('student_uuid', studentId).order('created_at', { ascending: false }),
     supabase.from('questions').select('*').eq('student_uuid', studentId).order('created_at', { ascending: false }),
     supabase.from('exam_records').select('id, student_id, title, category, subject, score, max_score, average_score, taken_on, note').eq('student_id', studentId).order('taken_on', { ascending: false }),
+    supabase.from('weekly_reports').select(WEEKLY_REPORT_COLUMNS).eq('student_id', studentId).order('week_start', { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   if (adminProfile?.role !== 'admin' && adminProfile?.role !== 'teacher') redirect('/');
@@ -180,6 +185,10 @@ export default async function StudentDetailPage(props: { params: Promise<{ id: s
 
       {student.role === 'student' && (
         <>
+          <div className="flex flex-col gap-2">
+            <WeeklyReportCard report={(latestReport as WeeklyReportRow | null) ?? null} enabled={student.ai_report_enabled !== false} />
+            {viewerRole === 'admin' && <GenerateReportButton studentId={student.id} label="前の週の分析を今すぐ作る" />}
+          </div>
           <AssignmentResultsCard supabase={supabase} student={{ id: student.id, organization_id: student.organization_id, created_at: student.created_at }} />
           <ExamRecordsPanel records={(examRecords || []) as ExamRecord[]} studentId={student.id} />
         </>

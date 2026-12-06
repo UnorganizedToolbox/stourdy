@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import CreateOrganizationForm from "../components/CreateOrganizationForm";
 import DeleteOrganizationButton from "../components/DeleteOrganizationButton";
+import { FreezeToggle, GenerateReportButton } from "../components/WeeklyReportAdminControls";
 
 export default async function OrganizationsPage() {
   const supabase = await createClient();
@@ -15,7 +16,7 @@ export default async function OrganizationsPage() {
 
   // organizations・membersは互いに独立しているため並列に取得する
   const [{ data: organizations }, { data: members }] = await Promise.all([
-    supabase.from('organizations').select('id, name, created_at, member_limit').order('name'),
+    supabase.from('organizations').select('id, name, created_at, member_limit, ai_report_frozen').order('name'),
     supabase.from('profiles').select('organization_id').eq('status', 'active').in('role', ['student', 'teacher']),
   ]);
 
@@ -56,6 +57,10 @@ export default async function OrganizationsPage() {
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono select-all mt-0.5">ID: {org.id}</p>
+                  <div className="flex items-center gap-3 mt-2 flex-wrap">
+                    <FreezeToggle organizationId={org.id} initialFrozen={!!org.ai_report_frozen} />
+                    <GenerateReportButton organizationId={org.id} label="週次分析を今すぐ作る" />
+                  </div>
                 </div>
                 <DeleteOrganizationButton organizationId={org.id} organizationName={org.name} />
               </div>
@@ -64,6 +69,10 @@ export default async function OrganizationsPage() {
         ) : (
           <p className="text-sm text-slate-400">団体がまだ登録されていません。</p>
         )}
+        <p className="text-[10px] text-slate-400 mt-4">
+          週次の学習分析は毎週月曜5時ごろに自動で作ります。「分析を固定」にした団体では、分析が1件でもある生徒は作り直しません(見本として残す用)。
+          「今すぐ作る」は前の週(月〜日)の分析を、固定していても作り直します。
+        </p>
       </div>
     </section>
   );

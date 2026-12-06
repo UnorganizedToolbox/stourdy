@@ -9,6 +9,8 @@ import ScoreLineChart from "./components/ScoreLineChart";
 import { loadKyotsuProgress } from "@/lib/kyotsuLoader";
 import { KYOTSU_MATH_DATE } from "@/lib/kyotsu";
 import { startOfJstDayISO } from "@/lib/formatDate";
+import WeeklyReportCard from "./components/WeeklyReportCard";
+import { WEEKLY_REPORT_COLUMNS, type WeeklyReportRow } from "@/lib/weeklyReport/types";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -26,12 +28,14 @@ export default async function DashboardPage() {
     totalPomodoros,
     pomodoroAnalytics,
     { data: diagnostics },
+    { data: latestReport },
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     getGoogleCalendarEvents(supabase, user.id),
     countCompletedWork(supabase, user.id), // 通算回数(全期間)は軽量なCOUNTクエリで取得
     loadPomodoroAnalytics(supabase, user.id), // 「直近の学習フォーカス」用(直近90日で十分)
     supabase.from('diagnostic_results').select('*').eq('student_uuid', user.id).order('created_at', { ascending: false }),
+    supabase.from('weekly_reports').select(WEEKLY_REPORT_COLUMNS).eq('student_id', user.id).order('week_start', { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   if (profile?.role === 'admin' || profile?.role === 'teacher') {
@@ -173,36 +177,32 @@ export default async function DashboardPage() {
           <div className="card-glass flex-1 bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col min-h-[250px]">
             <div className="flex items-center gap-2 mb-3 shrink-0">
               <i className="fa-solid fa-robot text-brand-500"></i>
-              <h4 className="font-bold font-title text-contrast text-sm">AI 学習ナビゲーター</h4>
+              <h4 className="font-bold font-title text-contrast text-sm">学習ナビゲーター</h4>
             </div>
             
-            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl text-xs text-slate-600 dark:text-slate-300 leading-relaxed flex-1 overflow-y-auto">
-              <p className="mb-2">{profile?.name || 'ゲスト'}さん、お疲れ様です。</p>
-              
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl text-xs text-slate-600 dark:text-slate-300 leading-relaxed flex-1 overflow-y-auto flex flex-col gap-3">
+              {latestReport ? (
+                <WeeklyReportCard report={latestReport as WeeklyReportRow} compact />
+              ) : profile?.ai_report_enabled === false ? (
+                <p>週次の学習分析は止めています。設定の「AI設定」で切り替えられます。</p>
+              ) : (
+                <p>毎週月曜の朝に、前の週の学習(ポモドーロ・課題・テストの記録)をまとめた分析と、次の週にやることがここに出ます。まずはポモドーロタイマーで学習を記録しましょう。</p>
+              )}
+
               {googleLinked ? (
-                <div className="mb-3 p-3 bg-brand-50 dark:bg-brand-900/20 border border-brand-100 dark:border-brand-800/50 rounded-lg">
-                  <p className="font-bold text-brand-700 dark:text-brand-400 mb-1 flex items-center gap-1"><i className="fa-regular fa-calendar-check"></i> 今日の予定からAIが推測した空き時間</p>
+                <div className="p-3 bg-brand-50 dark:bg-brand-900/20 border border-brand-100 dark:border-brand-800/50 rounded-lg">
+                  <p className="font-bold text-brand-700 dark:text-brand-400 mb-1 flex items-center gap-1"><i className="fa-regular fa-calendar-check"></i> 今日の予定</p>
                   {calendarEvents.length > 0 ? (
-                    <>
-                      <p className="mb-1">本日は {calendarEvents.length} 件の予定があります（例: {calendarEvents[0].summary}）。</p>
-                      <p>AI推測: <strong>16:00〜18:00</strong> の間にまとまった学習時間が取れそうです。まずは25分のポモドーロを開始しましょう。</p>
-                    </>
+                    <p>本日は {calendarEvents.length} 件の予定があります(例: {calendarEvents[0].summary})。予定の合間に25分のポモドーロを入れてみましょう。</p>
                   ) : (
-                    <p>本日はGoogleカレンダーに予定が入っていません。1日を通して自分のペースで学習を進める絶好のチャンスです！</p>
+                    <p>本日はGoogleカレンダーに予定が入っていません。自分のペースで学習を進めましょう。</p>
                   )}
                 </div>
               ) : (
-                <div className="mb-3 p-2 bg-slate-100 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 text-[10px] flex items-start gap-2">
+                <div className="p-2 bg-slate-100 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 text-[10px] flex items-start gap-2">
                   <i className="fa-brands fa-google mt-0.5 text-slate-400"></i>
-                  <p>設定からGoogleカレンダーを連携すると、あなたの予定を考慮したパーソナライズされた学習計画をAIが提案します。</p>
+                  <p>設定からGoogleカレンダーを連携すると、今日の予定がここに出ます。</p>
                 </div>
-              )}
-
-              {latestDiagnostic?.recommendation ? (
-                <p>{latestDiagnostic.recommendation}</p>
-
-              ) : (
-                <p>まずはポモドーロタイマーを使って学習を記録するか、実力診断テストを受けてみましょう。データが集まるほど、精度の高いアドバイスが可能になります。</p>
               )}
             </div>
           </div>

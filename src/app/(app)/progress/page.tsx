@@ -1,13 +1,23 @@
 import { createClient } from "@/utils/supabase/server";
 import { loadPomodoroAnalytics } from "@/lib/pomodoroAnalyticsLoader";
 import PomodoroAnalyticsPanel from "../components/PomodoroAnalyticsPanel";
+import WeeklyReportCard from "../components/WeeklyReportCard";
+import { WEEKLY_REPORT_COLUMNS, type WeeklyReportRow } from "@/lib/weeklyReport/types";
 
 export default async function ProgressPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   const subjectStats: Record<string, { minutes: number, ratings: number[], avgRating: number }> = {};
-  const analytics = user ? await loadPomodoroAnalytics(supabase, user.id) : null;
+  const [analytics, reportRes, profileRes] = user
+    ? await Promise.all([
+      loadPomodoroAnalytics(supabase, user.id),
+      supabase.from('weekly_reports').select(WEEKLY_REPORT_COLUMNS).eq('student_id', user.id).order('week_start', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('profiles').select('ai_report_enabled').eq('id', user.id).single(),
+    ])
+    : [null, null, null];
+  const latestReport = (reportRes?.data as WeeklyReportRow | null) ?? null;
+  const aiReportEnabled = profileRes?.data?.ai_report_enabled !== false;
 
   if (user) {
     const { data: logs } = await supabase
@@ -49,6 +59,8 @@ export default async function ProgressPage() {
       <div className="shrink-0">
         <h2 className="text-xl font-bold font-title text-contrast">学習進捗 (Progress)</h2>
       </div>
+
+      <WeeklyReportCard report={latestReport} enabled={aiReportEnabled} />
 
       <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 h-[calc(100vh-12rem)] min-h-[520px] mb-4">
         
