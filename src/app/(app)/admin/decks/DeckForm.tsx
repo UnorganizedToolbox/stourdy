@@ -89,19 +89,19 @@ export default function DeckForm({
     items,
   });
 
-  const handleSave = () => {
+  // 保存: 保存して一覧に戻る。一時保存: 保存してこの画面に残る(新規なら、作成したものの編集画面に移る)。
+  const handleSave = (goToList: boolean) => {
     setSaveError(null);
     setSaveOk(false);
     startSaveTransition(async () => {
       try {
         const result = await saveDeck(buildInput());
         if (result.ok) {
-          setSaveOk(true);
-          if (!deckId && result.id) {
-            router.push(`/admin/decks/${result.id}/edit`);
-          } else if (deckId) {
-            // 既存デッキの編集を保存したら一覧に戻る
+          if (goToList) {
             router.push('/admin/decks');
+          } else {
+            setSaveOk(true);
+            if (!deckId && result.id) router.replace(`/admin/decks/${result.id}/edit`);
           }
         } else {
           setSaveError(result.error || '保存に失敗しました');
@@ -259,7 +259,14 @@ export default function DeckForm({
           {saveError && <span className="text-rose-500 text-xs font-bold max-w-md">{saveError}</span>}
           {saveOk && <span className="text-brand-600 text-xs font-bold">保存しました</span>}
           <button
-            onClick={handleSave}
+            onClick={() => handleSave(false)}
+            disabled={isSaving}
+            className="px-4 py-2.5 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-bold rounded-xl disabled:opacity-50 transition-colors"
+          >
+            一時保存
+          </button>
+          <button
+            onClick={() => handleSave(true)}
             disabled={isSaving}
             className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold rounded-xl disabled:opacity-50 transition-colors"
           >
