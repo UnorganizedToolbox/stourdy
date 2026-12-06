@@ -19,7 +19,7 @@ export default async function EditDeckPage(props: { params: Promise<{ id: string
     { data: itemRows },
   ] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
-    supabase.from('problem_decks').select('id, title, organization_id').eq('id', id).single(),
+    supabase.from('problem_decks').select('id, title, organization_id, exam_category').eq('id', id).single(),
     supabase.from('deck_items').select('child_kind, child_deck_id, child_template_id, weight').eq('parent_deck_id', id).order('position'),
   ]);
 
@@ -61,6 +61,7 @@ export default async function EditDeckPage(props: { params: Promise<{ id: string
         initialTitle={deck.title}
         initialItems={items}
         initialOrganizationId={deck.organization_id}
+        initialExamCategory={deck.exam_category === 'kyotsu' ? 'kyotsu' : null}
         organizations={organizations || []}
         isAdmin={isAdmin}
         readOnly={!isAdmin && deck.organization_id === null}

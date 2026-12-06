@@ -16,6 +16,7 @@ export default function DeckForm({
   organizations,
   isAdmin,
   initialOrganizationId,
+  initialExamCategory = null,
   readOnly = false,
 }: {
   deckId?: string;
@@ -24,11 +25,13 @@ export default function DeckForm({
   organizations: { id: string; name: string }[];
   isAdmin: boolean;
   initialOrganizationId?: string | null;
+  initialExamCategory?: 'kyotsu' | null;
   // 教師がオフィシャルのデッキを開いたとき。構成の確認だけできる。
   readOnly?: boolean;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialTitle);
+  const [isKyotsu, setIsKyotsu] = useState(initialExamCategory === 'kyotsu');
   // 空文字 = オフィシャル。教師は常に自分の団体(サーバー側で決まる)なので、候補の取得には callerOrg を使う。
   const [organizationId, setOrganizationId] = useState(initialOrganizationId ?? '');
   const isOfficialDeck = isAdmin ? organizationId === '' : initialOrganizationId === null;
@@ -87,6 +90,7 @@ export default function DeckForm({
     organizationId: isAdmin ? organizationId : undefined,
     title,
     items,
+    examCategory: isKyotsu ? 'kyotsu' : null,
   });
 
   // 保存: 保存して一覧に戻る。一時保存: 保存してこの画面に残る(新規なら、作成したものの編集画面に移る)。
@@ -137,6 +141,14 @@ export default function DeckForm({
             className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 outline-none"
           />
         </div>
+
+        <label className="flex items-start gap-2 text-sm cursor-pointer">
+          <input type="checkbox" checked={isKyotsu} onChange={e => setIsKyotsu(e.target.checked)} className="mt-1" />
+          <span>
+            <span className="font-bold text-slate-700 dark:text-slate-200">共通テスト類題のデッキ</span>
+            <span className="block text-xs text-slate-500">このデッキの採点結果を、生徒のダッシュボードの「共通テスト類題の得点推移と予測」に使います。</span>
+          </span>
+        </label>
 
         {isAdmin && (
           <div>

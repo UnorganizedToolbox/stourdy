@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import ProceduralAvatar from '../components/ProceduralAvatar';
 import { createClient } from '@/utils/supabase/client';
 import { linkGoogleAccount, saveProfileSettings } from './actions';
+import { KYOTSU_TEST_TITLE, KYOTSU_MATH_DATE } from '@/lib/kyotsu';
+import AiSettingsPanel from './AiSettingsPanel';
 import { setTheme } from '../../actions/theme';
 import { ACHIEVEMENTS_DICT } from "@/lib/gamification/achievements";
 import PomodoroSoundSettings from './PomodoroSoundSettings';
@@ -27,8 +29,6 @@ function SettingsContent() {
     const match = document.body.className.match(/theme-\w+/);
     if (match) setCurrentTheme(match[0]);
   }, []);
-  const [showAdvancedAI, setShowAdvancedAI] = useState(false);
-  const [hasApiKey, setHasApiKey] = useState(false);
     const supabase = createClient();
   const [avatarSeed, setAvatarSeed] = useState('LearnFlowUser123');
   const [pendingAvatar, setPendingAvatar] = useState<string | null>(null);
@@ -39,6 +39,8 @@ function SettingsContent() {
   const [nicknameLocked, setNicknameLocked] = useState(false);
   const [targetTitle, setTargetTitle] = useState('');
   const [targetDate, setTargetDate] = useState('');
+  const [goalAccuracy, setGoalAccuracy] = useState('');
+  const [goalWeeklyHours, setGoalWeeklyHours] = useState('');
   const [gradeLevel, setGradeLevel] = useState<GradeLevel | ''>('');
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
@@ -57,6 +59,8 @@ function SettingsContent() {
         targetTitle,
         targetDate,
         gradeLevel,
+        goalAccuracy,
+        goalWeeklyHours,
       });
       setSaveMessage(result.nicknameBlocked ? 'プロフィールを保存しました(ニックネームは制限のため変更されませんでした)。' : 'プロフィールを保存しました。');
       setTimeout(() => setSaveMessage(''), 4000);
@@ -89,13 +93,15 @@ function SettingsContent() {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         setUserId(user.id);
-        const { data: profile } = await supabase.from('profiles').select('avatar_seed, saved_avatars, name, target_date, target_title, nickname_locked, grade_level, organization_id, rule_overrides, google_token').eq('id', user.id).single();
+        const { data: profile } = await supabase.from('profiles').select('avatar_seed, saved_avatars, name, target_date, target_title, nickname_locked, grade_level, organization_id, rule_overrides, google_token, goal_accuracy, goal_weekly_minutes').eq('id', user.id).single();
         if (profile) {
           setGoogleLinked(!!profile.google_token);
           if (profile.name) setName(profile.name);
           setNicknameLocked(!!profile.nickname_locked);
           if (profile.target_title) setTargetTitle(profile.target_title);
           if (profile.target_date) setTargetDate(profile.target_date);
+          if (profile.goal_accuracy !== null && profile.goal_accuracy !== undefined) setGoalAccuracy(String(profile.goal_accuracy));
+          if (profile.goal_weekly_minutes !== null && profile.goal_weekly_minutes !== undefined) setGoalWeeklyHours(String(profile.goal_weekly_minutes / 60));
           if (profile.grade_level) setGradeLevel(profile.grade_level as GradeLevel);
           if (profile.avatar_seed) setAvatarSeed(profile.avatar_seed);
           if (profile.saved_avatars && profile.saved_avatars.length > 0) setSavedAvatars(profile.saved_avatars);
@@ -416,7 +422,16 @@ function SettingsContent() {
                 </div>
 
                 <div className="md:col-span-2 bg-slate-50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800 p-6">
-                  <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200 mb-4">目標設定</h4>
+                  <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+                    <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200">目標設定</h4>
+                    <button
+                      type="button"
+                      onClick={() => { setTargetTitle(KYOTSU_TEST_TITLE); setTargetDate(KYOTSU_MATH_DATE); }}
+                      className="px-3 py-1.5 text-xs font-bold rounded-lg border border-brand-300 text-brand-700 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/20"
+                    >
+                      共通テスト対策にする
+                    </button>
+                  </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">目標イベント名</label>
@@ -437,7 +452,33 @@ function SettingsContent() {
                         className="w-full px-4 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-darkbg-secondary focus:ring-2 focus:ring-brand-500 outline-none"
                       />
                     </div>
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">課題の正答率の目標(%)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        placeholder="例: 70"
+                        value={goalAccuracy}
+                        onChange={e => setGoalAccuracy(e.target.value)}
+                        className="w-full px-4 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-darkbg-secondary focus:ring-2 focus:ring-brand-500 outline-none"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">週の自習時間の目標(時間)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={168}
+                        step={0.5}
+                        placeholder="例: 10"
+                        value={goalWeeklyHours}
+                        onChange={e => setGoalWeeklyHours(e.target.value)}
+                        className="w-full px-4 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-darkbg-secondary focus:ring-2 focus:ring-brand-500 outline-none"
+                      />
+                    </div>
                   </div>
+                  <p className="text-[10px] text-slate-400 mt-3">正答率と自習時間の目標は、週次の学習分析で「目標との差」を出すのに使います。自習時間はポモドーロの記録から数えます。</p>
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800 p-6">
@@ -583,68 +624,7 @@ function SettingsContent() {
           {activeTab === 'ai' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
               <h3 className="text-xl font-bold border-b border-slate-100 dark:border-slate-800 pb-2">AI設定</h3>
-              
-              <div className="space-y-6 max-w-lg">
-                <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
-                  <div>
-                    <p className="font-bold text-slate-700 dark:text-slate-200">AI分析</p>
-                    <p className="text-xs text-slate-500">学習データの自動分析とフィードバックを有効にします</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" defaultChecked className="sr-only peer" />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-brand-300 dark:peer-focus:ring-brand-800 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-brand-500"></div>
-                  </label>
-                </div>
-
-                <div className="p-5 bg-indigo-50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/50 rounded-xl flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-bold text-indigo-500 mb-1">残りAIクレジット</p>
-                    <p className="text-2xl font-black font-mono text-indigo-700 dark:text-indigo-400">--- / ---</p>
-                  </div>
-                  <button className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-bold transition-colors shadow-sm">
-                    購入
-                  </button>
-                </div>
-                
-                <hr className="border-slate-100 dark:border-slate-800" />
-                
-                <div>
-                  <button 
-                    onClick={() => setShowAdvancedAI(!showAdvancedAI)}
-                    className="text-sm font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 flex items-center gap-1"
-                  >
-                    高度なオプション {showAdvancedAI ? '▲' : '▼'}
-                  </button>
-                  
-                  {showAdvancedAI && (
-                    <div className="mt-4 p-5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl space-y-4 animate-in fade-in zoom-in-95">
-                      <div>
-                        <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">APIキーの入力 (Bring Your Own Key)</label>
-                        <input 
-                          type="password" 
-                          placeholder="sk-..." 
-                          onChange={(e) => setHasApiKey(e.target.value.length > 0)}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-darkbg-primary focus:ring-2 focus:ring-brand-500 outline-none" 
-                        />
-                        <p className="text-[10px] text-slate-400 mt-1">ご自身のAPIキーを使用することで、クレジットを消費せずにAI機能を利用できます。</p>
-                      </div>
-                      
-                      <div>
-                        <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">言語モデル選択</label>
-                        <select 
-                          disabled={!hasApiKey}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-darkbg-primary outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          <option value="gpt4o">GPT-4o (おすすめ)</option>
-                          <option value="claude35">Claude 3.5 Sonnet</option>
-                          <option value="gemini15">Gemini 1.5 Pro</option>
-                        </select>
-                        {!hasApiKey && <p className="text-[10px] text-rose-500 mt-1">APIキーを入力するとモデルを選択できるようになります。</p>}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <AiSettingsPanel />
             </div>
           )}
 

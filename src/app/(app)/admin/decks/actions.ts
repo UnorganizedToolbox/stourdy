@@ -33,6 +33,8 @@ export interface DeckInput {
   organizationId?: string;
   title: string;
   items: DeckItemForm[];
+  // 'kyotsu' のデッキの結果は、生徒のダッシュボードで共通テスト類題の成長予測に使う
+  examCategory?: 'kyotsu' | null;
 }
 
 export interface SaveDeckResult {
@@ -150,6 +152,7 @@ export async function saveDeck(input: DeckInput): Promise<SaveDeckResult> {
       teacher_id: userId,
       organization_id: organizationId,
       title,
+      exam_category: input.examCategory === 'kyotsu' ? 'kyotsu' : null,
       updated_at: new Date().toISOString(),
     };
 

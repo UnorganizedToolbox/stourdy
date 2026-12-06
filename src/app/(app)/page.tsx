@@ -5,6 +5,10 @@ import { countCompletedWork, loadPomodoroAnalytics } from "@/lib/pomodoroAnalyti
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import PomodoroSimpleStats from "./components/PomodoroSimpleStats";
+import ScoreLineChart from "./components/ScoreLineChart";
+import { loadKyotsuProgress } from "@/lib/kyotsuLoader";
+import { KYOTSU_MATH_DATE } from "@/lib/kyotsu";
+import { startOfJstDayISO } from "@/lib/formatDate";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -33,6 +37,11 @@ export default async function DashboardPage() {
   if (profile?.role === 'admin' || profile?.role === 'teacher') {
     redirect('/admin');
   }
+
+  // 共通テスト類題の得点推移と、目標日(未設定・過去なら共通テストの数学の日)までの予測
+  const todayJst = new Date(new Date(startOfJstDayISO()).getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const kyotsu = await loadKyotsuProgress(supabase, user.id, profile?.target_date ?? null, todayJst);
+  const kyotsuTargetLabel = kyotsu.targetDate === profile?.target_date ? (profile?.target_title || '目標日') : kyotsu.targetDate === KYOTSU_MATH_DATE ? '共通テスト' : '目標日';
 
   const latestDiagnostic = diagnostics && diagnostics.length > 0 ? diagnostics[0] : null;
   const latestPomodoroSubject = pomodoroAnalytics?.recentCompletions[0]?.subject ?? null;
@@ -70,16 +79,37 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          {/* Big Chart */}
-          <div className="card-glass flex-1 bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col justify-between h-[52%] min-h-[300px]">
-            <h4 className="font-bold font-title mb-1 text-contrast text-sm">合格着地推移シミュレーション</h4>
-            <div className="flex-1 relative w-full h-full bg-slate-100/50 dark:bg-slate-800/30 rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-700">
-              {diagnostics && diagnostics.length > 0 ? (
-                <span className="text-slate-500 text-sm">（ここにChart.jsでグラフが描画されます）</span>
-              ) : (
-                <span className="text-slate-400 text-xs">まだ診断データがありません。テストを受験してください。</span>
+          {/* Big Chart: 共通テスト類題の得点推移と予測 */}
+          <div className="card-glass flex-1 bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col h-[52%] min-h-[300px] overflow-y-auto">
+            <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
+              <h4 className="font-bold font-title text-contrast text-sm">共通テスト類題の得点推移と予測</h4>
+              {kyotsu.predictedAtTarget !== null && (
+                <span className="text-xs text-slate-500">
+                  {kyotsuTargetLabel}({kyotsu.targetDate})の予測 <span className="font-bold text-slate-700 dark:text-slate-200">{Math.round(kyotsu.predictedAtTarget)}点</span>
+                </span>
               )}
             </div>
+            {kyotsu.points.length === 0 ? (
+              <div className="flex-1 w-full bg-slate-100/50 dark:bg-slate-800/30 rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-700 p-4">
+                <span className="text-slate-400 text-xs text-center">共通テスト類題の課題に取り組むと、ここに得点の推移と目標日までの予測が出ます。</span>
+              </div>
+            ) : (
+              <>
+                <ScoreLineChart
+                  ariaLabel="共通テスト類題の得点の推移と予測"
+                  points={kyotsu.daily.map(p => ({ date: p.date, value: p.score }))}
+                  prediction={kyotsu.prediction.map(p => ({ date: p.date, value: p.score }))}
+                  targetDate={kyotsu.targetDate}
+                  targetLabel={kyotsuTargetLabel}
+                  valueSuffix="点"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {kyotsu.fitKind === null
+                    ? '別の日に2回以上取り組むと、目標日までの予測線が出ます。'
+                    : `予測は、これまでの得点に${kyotsu.fitKind === 'quadratic' ? '二次式' : '直線(3日分そろうと二次式)'}をあてはめて目標日まで延ばした参考値です。記録の範囲の外を見積もるので、離れるほど当てにならなくなります。`}
+                </p>
+              </>
+            )}
           </div>
 
           {/* Stats Analytics cards row */}
@@ -89,10 +119,12 @@ export default async function DashboardPage() {
                 <span className="text-xs text-slate-400 font-medium">得点のブレ幅 (標準偏差 σ)</span>
               </div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-contrast">σ = --</span>
-                <span className="text-xs text-slate-400 font-bold">データ不足</span>
+                <span className="text-2xl font-black text-contrast">σ = {kyotsu.stdDev === null ? '--' : kyotsu.stdDev.toFixed(1)}</span>
+                {kyotsu.stdDev === null && <span className="text-xs text-slate-400 font-bold">データ不足</span>}
               </div>
-              <p className="text-[10px] text-slate-400 mt-1">複数回の受験で表示されます</p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {kyotsu.stdDev === null ? '共通テスト類題に2回以上取り組むと表示されます' : `共通テスト類題 ${kyotsu.points.length}回分の得点の標準偏差。小さいほど得点が安定しています`}
+              </p>
             </div>
 
             <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 p-5 rounded-xl shadow-sm transition-all">
