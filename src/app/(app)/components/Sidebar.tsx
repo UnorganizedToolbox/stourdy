@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CONTACT_EMAIL } from "@/lib/siteConfig";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { LayoutDashboard, Clock, Users, TriangleAlert, SlidersHorizontal, Gamepad2, ShieldCheck, Mail, Send, ClipboardList, Layers } from "lucide-react";
+import { LayoutDashboard, Clock, Users, TriangleAlert, SlidersHorizontal, Gamepad2, ShieldCheck, Mail, Send, ClipboardList, Layers, UserCog, NotebookPen } from "lucide-react";
 import { useMobileNav } from "./MobileNavContext";
 import { useNavLock } from "./NavLockContext";
 
@@ -111,6 +111,10 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
               <ClipboardList className="w-5 h-5 shrink-0" />
               <span>課題</span>
             </NavItem>
+            <NavItem href="/records" className={getLinkClass('/records')} locked={isLocked}>
+              <NotebookPen className="w-5 h-5 shrink-0" />
+              <span>テストの記録</span>
+            </NavItem>
           </>
         ) : (
           <>
@@ -118,6 +122,12 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
               <Users className="w-5 h-5 shrink-0" />
               <span>生徒一覧・管理</span>
             </NavItem>
+            {role === 'admin' && (
+              <NavItem href="/admin/teachers" className={getLinkClass('/admin/teachers')} locked={isLocked}>
+                <UserCog className="w-5 h-5 shrink-0" />
+                <span>教師・アカウント管理</span>
+              </NavItem>
+            )}
             {role === 'teacher' && (
               <NavItem href="/timer" className={getLinkClass('/timer')} locked={isLocked}>
                 <Clock className="w-5 h-5 shrink-0" />
@@ -179,7 +189,7 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
         )}
 
         <div className="px-4 py-1 text-right">
-          <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono font-bold">v0.0.55.0</span>
+          <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono font-bold">v0.0.56.0</span>
         </div>
       </div>
     </div>

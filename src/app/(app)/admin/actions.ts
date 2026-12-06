@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { signQaImages } from "@/lib/qaImages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { RULE_DEFS, type RuleMap, type OrgRuleMap, isValidThemeValue } from "@/lib/rules";
+import { generateTempPassword, isValidEmail } from "@/lib/tempPassword";
 
 async function verifyAdmin() {
   const supabase = await createClient();
@@ -149,6 +150,125 @@ export async function promoteToTeacher(userId: string, organizationId?: string |
   revalidatePath(`/admin/student/${userId}`);
 }
 
+// ========== 教師の管理・アカウント作成(管理者のみ) ==========
+
+// 教師・生徒アカウントの有効/無効を切り替える(管理者アカウントは対象外)。
+export async function setMemberStatus(memberId: string, status: 'active' | 'disabled') {
+  const supabase = await verifyAdmin();
+
+  const { data: target } = await supabase.from('profiles').select('role').eq('id', memberId).single();
+  if (!target || (target.role !== 'student' && target.role !== 'teacher')) throw new Error('対象が正しくありません');
+
+  const { error } = await supabase.from('profiles').update({ status }).eq('id', memberId);
+  if (error) {
+    console.error('Failed to update member status', error);
+    throw new Error('ステータスの更新に失敗しました');
+  }
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/teachers');
+}
+
+// 教師を生徒に戻す。作った問題・デッキ・配信はそのまま団体に残る。
+export async function demoteToStudent(userId: string) {
+  const supabase = await verifyAdmin();
+
+  const { data: target } = await supabase.from('profiles').select('role').eq('id', userId).single();
+  if (!target || target.role !== 'teacher') throw new Error('対象は教師アカウントではありません');
+
+  const { error } = await supabase.from('profiles').update({ role: 'student' }).eq('id', userId);
+  if (error) {
+    console.error('Failed to demote teacher', error);
+    throw new Error('生徒への変更に失敗しました');
+  }
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/teachers');
+}
+
+// 教師アカウントを削除する。作った問題・デッキ・配信は作成者が空欄になって残る。
+// 管理者への問い合わせの履歴は一緒に消える(teacher_inquiries は ON DELETE CASCADE)。
+export async function deleteTeacher(teacherId: string) {
+  const supabase = await verifyAdmin();
+
+  const { data: target } = await supabase.from('profiles').select('role').eq('id', teacherId).single();
+  if (!target || target.role !== 'teacher') throw new Error('削除対象が正しくありません');
+
+  const adminClient = createAdminClient();
+  const { error } = await adminClient.auth.admin.deleteUser(teacherId);
+  if (error) {
+    console.error('Failed to delete teacher', error);
+    throw new Error('教師の削除に失敗しました');
+  }
+
+  revalidatePath('/admin/teachers');
+}
+
+export interface CreateAccountInput {
+  email: string;
+  name: string;
+  role: 'student' | 'teacher';
+  organizationId: string | null;
+}
+
+export type CreateAccountResult =
+  | { ok: true; email: string; password: string }
+  | { ok: false; error: string };
+
+// 管理者がアカウントを作る。メール確認は済みにし、承認待ちを経ずにすぐ使える状態にする。
+// 初期パスワードはここで1回だけ返す(保存しない)。本人に伝え、設定画面で変えてもらう。
+export async function createAccount(input: CreateAccountInput): Promise<CreateAccountResult> {
+  try {
+    const supabase = await verifyAdmin();
+
+    const email = input.email.trim().toLowerCase();
+    const name = input.name.trim();
+    if (!isValidEmail(email)) return { ok: false, error: 'メールアドレスの形式が正しくありません' };
+    if (!name || name.length > 30) return { ok: false, error: 'ニックネームは1〜30文字で入力してください' };
+    if (input.role !== 'student' && input.role !== 'teacher') return { ok: false, error: '役割が正しくありません' };
+    if (input.role === 'teacher' && !input.organizationId) return { ok: false, error: '教師は団体を選んでください' };
+
+    if (input.organizationId) {
+      const { data: org } = await supabase.from('organizations').select('id').eq('id', input.organizationId).maybeSingle();
+      if (!org) return { ok: false, error: '団体が見つかりません' };
+      await checkOrgCapacity(supabase, input.organizationId);
+    }
+
+    const password = generateTempPassword();
+    const adminClient = createAdminClient();
+    const { data, error } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { name, organization_id: input.organizationId ?? '' },
+    });
+    if (error || !data.user) {
+      console.error('Failed to create account', error);
+      return { ok: false, error: `アカウントの作成に失敗しました${error ? `: ${error.message}` : ''}` };
+    }
+
+    // 新規登録の仕組み(handle_new_user)は必ず「生徒・承認待ち」で作るので、ここで役割と状態を直す。
+    // service_role なので role の変更を止めるトリガーに掛からない。
+    const { error: profileError } = await adminClient.from('profiles').update({
+      role: input.role,
+      status: 'active',
+      organization_id: input.organizationId,
+      name,
+    }).eq('id', data.user.id);
+    if (profileError) {
+      console.error('Failed to set up profile for created account', profileError);
+      await adminClient.auth.admin.deleteUser(data.user.id);
+      return { ok: false, error: 'アカウントの設定に失敗したため、作成を取り消しました' };
+    }
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/teachers');
+    return { ok: true, email, password };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'アカウントの作成に失敗しました' };
+  }
+}
+
 // 管理者が任意のユーザーの所属団体を直接変更する
 export async function setMemberOrganization(memberId: string, organizationId: string | null) {
   const supabase = await verifyAdmin();
@@ -161,6 +281,7 @@ export async function setMemberOrganization(memberId: string, organizationId: st
   }
 
   revalidatePath('/admin');
+  revalidatePath('/admin/teachers');
   revalidatePath(`/admin/student/${memberId}`);
 }
 

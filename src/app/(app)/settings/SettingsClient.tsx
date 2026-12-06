@@ -9,6 +9,7 @@ import { linkGoogleAccount, saveProfileSettings } from './actions';
 import { setTheme } from '../../actions/theme';
 import { ACHIEVEMENTS_DICT } from "@/lib/gamification/achievements";
 import PomodoroSoundSettings from './PomodoroSoundSettings';
+import PasswordChangeForm from './PasswordChangeForm';
 import { GRADE_LEVEL_OPTIONS, type GradeLevel } from '@/lib/subjects';
 import { resolveEffectiveRules, resolveEffectivePinnedTheme, type RuleKey } from '@/lib/rules';
 import { Lock, Settings2, User, Gamepad2, Palette, CreditCard, Sparkles, AlertTriangle, Cloud } from 'lucide-react';
@@ -224,6 +225,11 @@ function SettingsContent() {
                 <div>
                   <label className="text-sm font-bold text-slate-700 dark:text-slate-200 block mb-2">ポモドーロの音</label>
                   <PomodoroSoundSettings />
+                </div>
+
+                <div>
+                  <label className="text-sm font-bold text-slate-700 dark:text-slate-200 block mb-2">パスワードの変更</label>
+                  <PasswordChangeForm />
                 </div>
 
                 <div>
