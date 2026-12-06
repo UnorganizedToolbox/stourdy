@@ -29,7 +29,8 @@ export interface DeckItemForm {
 
 export interface DeckInput {
   id?: string;
-  organizationId?: string; // 管理者が明示指定する場合のみ
+  // 管理者が明示指定する場合のみ。空文字・未指定はオフィシャル(団体に属さず、全教師が使える)。
+  organizationId?: string;
   title: string;
   items: DeckItemForm[];
 }
@@ -57,12 +58,17 @@ function sanitizeItems(input: unknown): DeckItemForm[] {
   return list;
 }
 
-// 組織内の全デッキ構成をitemsByDeck形式で読み込む(循環参照・重み検証用)
+// 団体のデッキ(とオフィシャルのデッキ)の構成をitemsByDeck形式で読み込む(循環参照・重み検証用)。
+// 団体のデッキはオフィシャルのデッキを子に持てるので、両方を読む。organizationId が null なら
+// オフィシャルのデッキだけ。
 async function loadOrgDeckItemsMap(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  organizationId: string,
+  organizationId: string | null,
 ): Promise<Map<string, DeckItemInput[]>> {
-  const { data: decks } = await supabase.from('problem_decks').select('id').eq('organization_id', organizationId);
+  const deckQuery = supabase.from('problem_decks').select('id');
+  const { data: decks } = organizationId
+    ? await deckQuery.or(`organization_id.eq.${organizationId},organization_id.is.null`)
+    : await deckQuery.is('organization_id', null);
   const deckIds = (decks ?? []).map(d => d.id);
   if (deckIds.length === 0) return new Map();
 
@@ -103,14 +109,26 @@ export async function saveDeck(input: DeckInput): Promise<SaveDeckResult> {
       return { ok: false, error: `このデッキの重み合計(${weightSum})が上限(${DECK_MAX_QUESTIONS}問)を超えています` };
     }
 
-    let organizationId: string;
+    let organizationId: string | null;
     if (callerRole === 'teacher') {
       if (!callerOrgId) return { ok: false, error: 'あなたは団体に所属していません' };
       organizationId = callerOrgId;
     } else {
-      if (!input.organizationId) return { ok: false, error: '団体を指定してください' };
-      organizationId = input.organizationId;
+      organizationId = input.organizationId || null;
     }
+
+    // RLS では他団体・オフィシャルの行の更新は0件になるだけでエラーにならないため、ここで明示的に断る
+    if (input.id && callerRole === 'teacher') {
+      const { data: existing } = await supabase.from('problem_decks').select('organization_id').eq('id', input.id).single();
+      if (!existing || existing.organization_id !== callerOrgId) {
+        return { ok: false, error: 'オフィシャルや他の団体のデッキは編集できません' };
+      }
+    }
+
+    // 子に入れられるのは、同じ団体のものとオフィシャルのもの。オフィシャルのデッキにはオフィシャルのものだけ
+    // (団体の問題が入ると、その団体以外の教師には中身が見えない部品になるため)。
+    const childError = await checkChildScopes(supabase, items, organizationId);
+    if (childError) return { ok: false, error: childError };
 
     // 循環参照チェック: 組織内の既存デッキ構成に、このデッキの新しい構成を重ねてflattenしてみる
     const deckKey = input.id ?? '__new__';
@@ -171,7 +189,18 @@ export async function saveDeck(input: DeckInput): Promise<SaveDeckResult> {
 }
 
 export async function deleteDeck(id: string) {
-  const { supabase } = await verifyAdminOrTeacher();
+  const { supabase, callerRole, callerOrgId } = await verifyAdminOrTeacher();
+
+  const { data: existing } = await supabase.from('problem_decks').select('organization_id').eq('id', id).single();
+  if (!existing) throw new Error('デッキが見つかりません');
+  if (callerRole === 'teacher' && existing.organization_id !== callerOrgId) {
+    throw new Error('オフィシャルや他の団体のデッキは削除できません');
+  }
+
+  const { data: assignments } = await supabase.from('problem_assignments').select('id').eq('deck_id', id).limit(1);
+  if (assignments && assignments.length > 0) {
+    throw new Error('配信に使われているため削除できません。先に配信を削除してください。');
+  }
 
   const { data: referencingItems } = await supabase
     .from('deck_items')
@@ -190,18 +219,63 @@ export async function deleteDeck(id: string) {
   redirect('/admin/decks');
 }
 
-export async function listTemplatesForPicker(organizationId: string): Promise<{ id: string; title: string }[]> {
-  const { supabase } = await verifyAdminOrTeacher();
-  const { data } = await supabase.from('problem_templates').select('id, title').eq('organization_id', organizationId).order('title');
-  return data || [];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PickerOption {
+  id: string;
+  title: string;
+  official: boolean;
 }
 
-export async function listDecksForPicker(organizationId: string, excludeDeckId?: string): Promise<{ id: string; title: string }[]> {
-  const { supabase } = await verifyAdminOrTeacher();
-  let query = supabase.from('problem_decks').select('id, title').eq('organization_id', organizationId).order('title');
+// デッキに入れられる候補。organizationId が空ならオフィシャルのデッキを作っているので、オフィシャルだけ。
+export async function listTemplatesForPicker(organizationId: string): Promise<PickerOption[]> {
+  const { supabase, callerRole, callerOrgId } = await verifyAdminOrTeacher();
+  // 教師は自分の団体(とオフィシャル)だけ。引数は管理者がどの団体のデッキを作っているかを表す。
+  if (callerRole === 'teacher') organizationId = callerOrgId ?? '';
+  const query = supabase.from('problem_templates').select('id, title, organization_id').order('title');
+  const { data } = UUID_RE.test(organizationId)
+    ? await query.or(`organization_id.eq.${organizationId},organization_id.is.null`)
+    : await query.is('organization_id', null);
+  return (data || []).map(t => ({ id: t.id, title: t.title, official: t.organization_id === null }));
+}
+
+export async function listDecksForPicker(organizationId: string, excludeDeckId?: string): Promise<PickerOption[]> {
+  const { supabase, callerRole, callerOrgId } = await verifyAdminOrTeacher();
+  // 教師は自分の団体(とオフィシャル)だけ。引数は管理者がどの団体のデッキを作っているかを表す。
+  if (callerRole === 'teacher') organizationId = callerOrgId ?? '';
+  let query = supabase.from('problem_decks').select('id, title, organization_id').eq('is_implicit', false).order('title');
+  query = UUID_RE.test(organizationId)
+    ? query.or(`organization_id.eq.${organizationId},organization_id.is.null`)
+    : query.is('organization_id', null);
   if (excludeDeckId) query = query.neq('id', excludeDeckId);
   const { data } = await query;
-  return data || [];
+  return (data || []).map(d => ({ id: d.id, title: d.title, official: d.organization_id === null }));
+}
+
+async function checkChildScopes(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  items: DeckItemForm[],
+  organizationId: string | null,
+): Promise<string | null> {
+  const templateIds = items.filter(i => i.childKind === 'template').map(i => i.childId);
+  const deckIds = items.filter(i => i.childKind === 'deck').map(i => i.childId);
+  const [{ data: templates }, { data: decks }] = await Promise.all([
+    templateIds.length > 0
+      ? supabase.from('problem_templates').select('id, title, organization_id').in('id', templateIds)
+      : Promise.resolve({ data: [] as { id: string; title: string; organization_id: string | null }[] }),
+    deckIds.length > 0
+      ? supabase.from('problem_decks').select('id, title, organization_id').in('id', deckIds)
+      : Promise.resolve({ data: [] as { id: string; title: string; organization_id: string | null }[] }),
+  ]);
+  const found = [...(templates || []), ...(decks || [])];
+  if (found.length < new Set([...templateIds, ...deckIds]).size) return '選択した問題またはサブデッキが見つかりません';
+  const bad = found.filter(r => r.organization_id !== null && r.organization_id !== organizationId);
+  if (bad.length > 0) {
+    return organizationId
+      ? `他の団体の問題・デッキは入れられません(${bad.map(b => b.title).join('、')})`
+      : `オフィシャルのデッキには団体の問題・デッキは入れられません(${bad.map(b => b.title).join('、')})`;
+  }
+  return null;
 }
 
 export async function listOrganizationsForAdmin(): Promise<{ id: string; name: string }[]> {

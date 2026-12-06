@@ -13,7 +13,7 @@ export default async function AdminAssignmentsPage() {
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
     supabase
       .from('problem_assignments')
-      .select('id, target_type, target_student_ids, delivery_mode, due_at, grading_mode, created_at, problem_decks:deck_id (title), organizations:organization_id (name)')
+      .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at, grading_mode, created_at, problem_decks:deck_id (title), organizations:organization_id (name)')
       .order('created_at', { ascending: false }),
   ]);
   if (profile?.role !== 'admin' && profile?.role !== 'teacher') redirect('/');
@@ -26,7 +26,7 @@ export default async function AdminAssignmentsPage() {
         </Link>
         <div>
           <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">配信済み課題</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">配信した課題の一覧です。</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">配信した課題の一覧です。タイトルを押すと提出状況を見られます。</p>
         </div>
       </div>
 
@@ -37,9 +37,10 @@ export default async function AdminAssignmentsPage() {
               key={a.id}
               id={a.id}
               title={(a.problem_decks as unknown as { title: string } | null)?.title || '(タイトル未設定)'}
-              organizationName={(a.organizations as unknown as { name: string } | null)?.name || '団体未設定'}
+              organizationName={a.organization_id === null ? '管理者の配信' : (a.organizations as unknown as { name: string } | null)?.name || ''}
               targetType={a.target_type}
               targetCount={(a.target_student_ids as string[] | null)?.length ?? 0}
+              targetOrgCount={(a.target_organization_ids as string[] | null)?.length ?? 0}
               deliveryMode={a.delivery_mode}
               dueAt={a.due_at}
               gradingMode={a.grading_mode}

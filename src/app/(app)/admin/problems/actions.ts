@@ -27,7 +27,8 @@ async function verifyAdminOrTeacher() {
 
 export interface TemplateInput {
   id?: string;
-  organizationId?: string; // 管理者が明示指定する場合のみ
+  // 管理者が明示指定する場合のみ。空文字・未指定はオフィシャル(団体に属さず、全教師が使える)。
+  organizationId?: string;
   title: string;
   kind: TemplateKind;
   variables: VariableDef[];
@@ -139,8 +140,15 @@ export async function saveTemplate(input: TemplateInput): Promise<SaveTemplateRe
       if (!callerOrgId) return { ok: false, error: 'あなたは団体に所属していません' };
       organizationId = callerOrgId;
     } else {
-      if (!input.organizationId) return { ok: false, error: '団体を指定してください' };
-      organizationId = input.organizationId;
+      organizationId = input.organizationId || null;
+    }
+
+    // RLS では他団体・オフィシャルの行の更新は0件になるだけでエラーにならないため、ここで明示的に断る
+    if (input.id && callerRole === 'teacher') {
+      const { data: existing } = await supabase.from('problem_templates').select('organization_id').eq('id', input.id).single();
+      if (!existing || existing.organization_id !== callerOrgId) {
+        return { ok: false, error: 'オフィシャルや他の団体のテンプレートは編集できません' };
+      }
     }
 
     // 保存前検証: 実際に生成可能かどうかを確認する
@@ -198,7 +206,30 @@ export async function saveTemplate(input: TemplateInput): Promise<SaveTemplateRe
 }
 
 export async function deleteTemplate(id: string) {
-  const { supabase } = await verifyAdminOrTeacher();
+  const { supabase, callerRole, callerOrgId } = await verifyAdminOrTeacher();
+
+  const { data: existing } = await supabase.from('problem_templates').select('organization_id').eq('id', id).single();
+  if (!existing) throw new Error('テンプレートが見つかりません');
+  if (callerRole === 'teacher' && existing.organization_id !== callerOrgId) {
+    throw new Error('オフィシャルや他の団体のテンプレートは削除できません');
+  }
+
+  // デッキ(配信用の内部デッキを含む)から使われている間は消さない。消すとデッキから黙って外れ、
+  // 配信中の課題が空になるため。
+  const { data: referencing } = await supabase
+    .from('deck_items')
+    .select('problem_decks:parent_deck_id (title, is_implicit)')
+    .eq('child_template_id', id);
+  if (referencing && referencing.length > 0) {
+    const decks = referencing.map(r => r.problem_decks as unknown as { title: string; is_implicit: boolean } | null);
+    const named = decks.filter(d => d && !d.is_implicit).map(d => d!.title);
+    const deliveredCount = decks.filter(d => d?.is_implicit).length;
+    const parts = [
+      named.length > 0 ? `デッキ(${named.join('、')})` : null,
+      deliveredCount > 0 ? `単独の配信${deliveredCount}件` : null,
+    ].filter(Boolean);
+    throw new Error(`${parts.join('と')}で使われているため削除できません。先にそちらから外してください。`);
+  }
 
   const { error } = await supabase.from('problem_templates').delete().eq('id', id);
   if (error) {

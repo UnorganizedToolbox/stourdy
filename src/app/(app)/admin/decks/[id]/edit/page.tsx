@@ -52,7 +52,7 @@ export default async function EditDeckPage(props: { params: Promise<{ id: string
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div>
-          <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">デッキ編集</h2>
+          <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">{!isAdmin && deck.organization_id === null ? 'オフィシャルのデッキ' : 'デッキ編集'}</h2>
         </div>
       </div>
 
@@ -63,6 +63,7 @@ export default async function EditDeckPage(props: { params: Promise<{ id: string
         initialOrganizationId={deck.organization_id}
         organizations={organizations || []}
         isAdmin={isAdmin}
+        readOnly={!isAdmin && deck.organization_id === null}
       />
     </section>
   );

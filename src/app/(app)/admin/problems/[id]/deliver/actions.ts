@@ -20,7 +20,8 @@ async function verifyAdminOrTeacher() {
   };
 }
 
-export type TargetType = 'organization' | 'students' | 'all';
+// organization: 配信した教師の団体の全員(教師用) / organizations: チェックした団体の全員(管理者用)
+export type TargetType = 'organization' | 'organizations' | 'students' | 'all';
 export type DeliveryMode = 'deadline' | 'no_deadline' | 'permanent';
 export type GradingMode = 'manual' | 'auto_exact';
 
@@ -29,6 +30,7 @@ export interface AssignmentInput {
   deckId?: string; // デッキを配信する場合
   targetType: TargetType;
   targetStudentIds: string[];
+  targetOrganizationIds: string[];
   deliveryMode: DeliveryMode;
   dueAt: string | null;
   gradingMode: GradingMode;
@@ -44,7 +46,6 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
   try {
     const { supabase, userId, callerRole, callerOrgId } = await verifyAdminOrTeacher();
 
-    let organizationId: string;
     let deckId: string;
 
     if (input.templateId) {
@@ -55,15 +56,15 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
         .single();
 
       if (!template) return { ok: false, error: 'テンプレートが見つかりません' };
-      if (callerRole === 'teacher' && (!callerOrgId || template.organization_id !== callerOrgId)) {
-        return { ok: false, error: '自分の団体のテンプレートのみ配信できます' };
+      if (callerRole === 'teacher' && (!callerOrgId || (template.organization_id !== null && template.organization_id !== callerOrgId))) {
+        return { ok: false, error: '自分の団体のテンプレートとオフィシャルのテンプレートのみ配信できます' };
       }
-      organizationId = template.organization_id;
 
-      // このテンプレート1つだけを含む非表示のデッキを作成する(デッキ管理画面には出てこない)
+      // このテンプレート1つだけを含む非表示のデッキを作成する(デッキ管理画面には出てこない)。
+      // 教師が作る場合は教師の団体のデッキにする(オフィシャルのテンプレートを配信するときも同じ)。
       const { data: implicitDeck, error: deckError } = await supabase.from('problem_decks').insert({
         teacher_id: userId,
-        organization_id: organizationId,
+        organization_id: callerRole === 'teacher' ? callerOrgId : template.organization_id,
         title: template.title,
         is_implicit: true,
       }).select('id').single();
@@ -87,31 +88,25 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
         .single();
 
       if (!deck) return { ok: false, error: 'デッキが見つかりません' };
-      if (callerRole === 'teacher' && (!callerOrgId || deck.organization_id !== callerOrgId)) {
-        return { ok: false, error: '自分の団体のデッキのみ配信できます' };
+      if (callerRole === 'teacher' && (!callerOrgId || (deck.organization_id !== null && deck.organization_id !== callerOrgId))) {
+        return { ok: false, error: '自分の団体のデッキとオフィシャルのデッキのみ配信できます' };
       }
-      organizationId = deck.organization_id;
       deckId = input.deckId;
     } else {
       return { ok: false, error: '配信対象(テンプレートまたはデッキ)が指定されていません' };
     }
 
-    if (input.targetType === 'students' && input.targetStudentIds.length === 0) {
-      return { ok: false, error: '配信先の生徒を1人以上選択してください' };
-    }
-    if (input.targetType === 'all' && callerRole !== 'admin') {
-      return { ok: false, error: '団体を問わず全員への配信は管理者のみ選択できます' };
-    }
-    if (input.deliveryMode === 'deadline' && !input.dueAt) {
-      return { ok: false, error: '締切日時を入力してください' };
-    }
+    const targetError = await checkTarget(supabase, callerRole, callerOrgId, input);
+    if (targetError) return { ok: false, error: targetError };
 
+    // 教師の配信は教師の団体に属する(RLS で同じ団体の教師だけが管理できる)。管理者の配信は団体に属さない。
     const { data, error } = await supabase.from('problem_assignments').insert({
       deck_id: deckId,
       teacher_id: userId,
-      organization_id: organizationId,
+      organization_id: callerRole === 'teacher' ? callerOrgId : null,
       target_type: input.targetType,
       target_student_ids: input.targetType === 'students' ? input.targetStudentIds : [],
+      target_organization_ids: input.targetType === 'organizations' ? input.targetOrganizationIds : [],
       delivery_mode: input.deliveryMode,
       due_at: input.deliveryMode === 'deadline' ? input.dueAt : null,
       grading_mode: input.gradingMode,
@@ -133,6 +128,7 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
 export interface UpdateAssignmentInput {
   targetType: TargetType;
   targetStudentIds: string[];
+  targetOrganizationIds: string[];
   deliveryMode: DeliveryMode;
   dueAt: string | null;
   gradingMode: GradingMode;
@@ -154,19 +150,13 @@ export async function updateAssignment(assignmentId: string, input: UpdateAssign
       return { ok: false, error: '自分の団体の配信のみ編集できます' };
     }
 
-    if (input.targetType === 'students' && input.targetStudentIds.length === 0) {
-      return { ok: false, error: '配信先の生徒を1人以上選択してください' };
-    }
-    if (input.targetType === 'all' && callerRole !== 'admin') {
-      return { ok: false, error: '団体を問わず全員への配信は管理者のみ選択できます' };
-    }
-    if (input.deliveryMode === 'deadline' && !input.dueAt) {
-      return { ok: false, error: '締切日時を入力してください' };
-    }
+    const targetError = await checkTarget(supabase, callerRole, callerOrgId, input, assignment.organization_id);
+    if (targetError) return { ok: false, error: targetError };
 
     const { error } = await supabase.from('problem_assignments').update({
       target_type: input.targetType,
       target_student_ids: input.targetType === 'students' ? input.targetStudentIds : [],
+      target_organization_ids: input.targetType === 'organizations' ? input.targetOrganizationIds : [],
       delivery_mode: input.deliveryMode,
       due_at: input.deliveryMode === 'deadline' ? input.dueAt : null,
       grading_mode: input.gradingMode,
@@ -182,6 +172,42 @@ export async function updateAssignment(assignmentId: string, input: UpdateAssign
   } catch (e) {
     console.error('Unexpected error in updateAssignment', e);
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// 配信先の検査。教師は自分の団体の全員か、自分の団体の生徒個人だけ。管理者は全員・複数団体・生徒個人。
+// assignmentOrgId は編集時の既存の配信の団体(管理者が過去に作った「1団体」の配信を編集する場合に使う)。
+async function checkTarget(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  callerRole: 'admin' | 'teacher',
+  callerOrgId: string | null,
+  input: { targetType: TargetType; targetStudentIds: string[]; targetOrganizationIds: string[]; deliveryMode: DeliveryMode; dueAt: string | null },
+  assignmentOrgId: string | null = null,
+): Promise<string | null> {
+  if (input.deliveryMode === 'deadline' && !input.dueAt) return '締切日時を入力してください';
+
+  switch (input.targetType) {
+    case 'all':
+      return callerRole === 'admin' ? null : '団体を問わず全員への配信は管理者のみ選択できます';
+    case 'organizations':
+      if (callerRole !== 'admin') return '団体を選んでの配信は管理者のみ選択できます';
+      return input.targetOrganizationIds.length > 0 ? null : '配信先の団体を1つ以上選択してください';
+    case 'organization':
+      if (callerRole === 'teacher') return callerOrgId ? null : 'あなたは団体に所属していません';
+      return assignmentOrgId ? null : '配信先の団体を選択してください';
+    case 'students': {
+      if (input.targetStudentIds.length === 0) return '配信先の生徒を1人以上選択してください';
+      if (callerRole === 'admin') return null;
+      const { data } = await supabase
+        .from('profiles')
+        .select('id')
+        .in('id', input.targetStudentIds)
+        .eq('organization_id', callerOrgId)
+        .eq('role', 'student');
+      return (data?.length ?? 0) === new Set(input.targetStudentIds).size ? null : '自分の団体の生徒だけを選択してください';
+    }
+    default:
+      return '配信先の種類が不正です';
   }
 }
 

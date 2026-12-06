@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { saveDeck, deleteDeck, listTemplatesForPicker, listDecksForPicker, type DeckInput, type DeckItemForm } from './actions';
+import { saveDeck, deleteDeck, listTemplatesForPicker, listDecksForPicker, type DeckInput, type DeckItemForm, type PickerOption } from './actions';
 import type { DeckChildKind } from '@/lib/cbt/deck';
 import { DECK_MAX_QUESTIONS } from '@/lib/cbt/deck';
 import { Trash2, Plus, Info } from 'lucide-react';
@@ -16,6 +16,7 @@ export default function DeckForm({
   organizations,
   isAdmin,
   initialOrganizationId,
+  readOnly = false,
 }: {
   deckId?: string;
   initialTitle?: string;
@@ -23,20 +24,27 @@ export default function DeckForm({
   organizations: { id: string; name: string }[];
   isAdmin: boolean;
   initialOrganizationId?: string | null;
+  // 教師がオフィシャルのデッキを開いたとき。構成の確認だけできる。
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialTitle);
-  const [organizationId, setOrganizationId] = useState(initialOrganizationId || organizations[0]?.id || '');
+  // 空文字 = オフィシャル。教師は常に自分の団体(サーバー側で決まる)なので、候補の取得には callerOrg を使う。
+  const [organizationId, setOrganizationId] = useState(initialOrganizationId ?? '');
+  const isOfficialDeck = isAdmin ? organizationId === '' : initialOrganizationId === null;
   const [items, setItems] = useState<DeckItemForm[]>(initialItems.length > 0 ? initialItems : [{ ...EMPTY_ITEM }]);
 
-  const [templates, setTemplates] = useState<{ id: string; title: string }[]>([]);
-  const [decks, setDecks] = useState<{ id: string; title: string }[]>([]);
+  const [templates, setTemplates] = useState<PickerOption[]>([]);
+  const [decks, setDecks] = useState<PickerOption[]>([]);
+  // 行ごとの「団体 / オフィシャル」タブ。未指定の行は、選んである項目がオフィシャルかどうかで決める。
+  const [rowScopes, setRowScopes] = useState<Record<number, 'org' | 'official'>>({});
 
+  // 教師の候補はサーバー側で本人の団体から決まるので、引数は管理者のときだけ意味を持つ。
+  const pickerOrgId = isAdmin ? organizationId : '';
   useEffect(() => {
-    if (!organizationId) return;
-    listTemplatesForPicker(organizationId).then(setTemplates);
-    listDecksForPicker(organizationId, deckId).then(setDecks);
-  }, [organizationId, deckId]);
+    listTemplatesForPicker(pickerOrgId).then(setTemplates);
+    listDecksForPicker(pickerOrgId, deckId).then(setDecks);
+  }, [pickerOrgId, deckId]);
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState(false);
@@ -52,7 +60,24 @@ export default function DeckForm({
     }));
   };
   const addItem = () => setItems(prev => [...prev, { ...EMPTY_ITEM }]);
-  const removeItem = (idx: number) => setItems(prev => prev.filter((_, i) => i !== idx));
+  const removeItem = (idx: number) => {
+    setItems(prev => prev.filter((_, i) => i !== idx));
+    // 行ごとのタブ指定も、消した行より後ろを1つずつ詰める
+    setRowScopes(prev => {
+      const next: Record<number, 'org' | 'official'> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const i = Number(k);
+        if (i < idx) next[i] = v;
+        else if (i > idx) next[i - 1] = v;
+      }
+      return next;
+    });
+  };
+  const setRowScope = (idx: number, scope: 'org' | 'official', options: PickerOption[]) => {
+    setRowScopes(prev => ({ ...prev, [idx]: scope }));
+    const current = options.find(o => o.id === items[idx]?.childId);
+    if (current && current.official !== (scope === 'official')) updateItem(idx, 'childId', '');
+  };
 
   const weightSum = items.reduce((s, i) => s + (Number(i.weight) || 0), 0);
   const overCap = weightSum > DECK_MAX_QUESTIONS;
@@ -100,7 +125,7 @@ export default function DeckForm({
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-[700px]">
+    <fieldset disabled={readOnly} className="flex flex-col gap-6 max-w-[760px] min-w-0">
       <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
         <div>
           <label className="text-sm font-bold text-slate-700 dark:text-slate-200 block mb-1">タイトル</label>
@@ -121,6 +146,7 @@ export default function DeckForm({
               onChange={e => setOrganizationId(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 outline-none"
             >
+              <option value="">オフィシャル(全団体の教師が使える)</option>
               {organizations.map(o => (
                 <option key={o.id} value={o.id}>{o.name}</option>
               ))}
@@ -153,9 +179,12 @@ export default function DeckForm({
 
         <div className="space-y-2">
           {items.map((item, idx) => {
-            const options = item.childKind === 'deck' ? decks : templates;
+            const allOptions = item.childKind === 'deck' ? decks : templates;
+            const selected = allOptions.find(o => o.id === item.childId);
+            const rowScope = isOfficialDeck ? 'official' : (rowScopes[idx] ?? (selected?.official ? 'official' : 'org'));
+            const options = allOptions.filter(o => o.official === (rowScope === 'official'));
             return (
-              <div key={idx} className="grid grid-cols-[6rem_minmax(0,1fr)_5rem_auto] gap-2 items-center">
+              <div key={idx} className={`grid ${isOfficialDeck ? 'grid-cols-[6rem_minmax(0,1fr)_5rem_auto]' : 'grid-cols-[6rem_auto_minmax(0,1fr)_5rem_auto]'} gap-2 items-center`}>
                 <select
                   value={item.childKind}
                   onChange={e => updateItem(idx, 'childKind', e.target.value)}
@@ -164,6 +193,24 @@ export default function DeckForm({
                   <option value="template">問題</option>
                   <option value="deck">サブデッキ</option>
                 </select>
+                {!isOfficialDeck && (
+                  <div className="flex p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                    {(['org', 'official'] as const).map(sc => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => setRowScope(idx, sc, allOptions)}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold whitespace-nowrap transition-colors ${
+                          rowScope === sc
+                            ? 'bg-white dark:bg-slate-700 text-brand-600 dark:text-brand-400 shadow-sm'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {sc === 'org' ? '団体' : 'オフィシャル'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <select
                   value={item.childId}
                   onChange={e => updateItem(idx, 'childId', e.target.value)}
@@ -171,7 +218,7 @@ export default function DeckForm({
                 >
                   <option value="">選択してください</option>
                   {options.map(o => (
-                    <option key={o.id} value={o.id}>{'title' in o ? o.title : ''}</option>
+                    <option key={o.id} value={o.id}>{o.title}</option>
                   ))}
                 </select>
                 <input
@@ -194,6 +241,9 @@ export default function DeckForm({
         </button>
       </div>
 
+      {readOnly ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400 text-right">オフィシャルのデッキは編集できません。そのまま配信するか、自分の団体のデッキにサブデッキとして入れて使えます。</p>
+      ) : (
       <div className="flex justify-between items-center">
         {deckId ? (
           <button
@@ -217,6 +267,7 @@ export default function DeckForm({
           </button>
         </div>
       </div>
-    </div>
+      )}
+    </fieldset>
   );
 }

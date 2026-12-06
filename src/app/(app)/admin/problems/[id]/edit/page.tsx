@@ -39,7 +39,7 @@ export default async function EditProblemTemplatePage(props: { params: Promise<{
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div>
-          <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">テンプレート編集</h2>
+          <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">{!isAdmin && template.organization_id === null ? 'オフィシャルのテンプレート' : 'テンプレート編集'}</h2>
         </div>
       </div>
 
@@ -55,6 +55,7 @@ export default async function EditProblemTemplatePage(props: { params: Promise<{
         initialOrganizationId={template.organization_id}
         organizations={organizations || []}
         isAdmin={isAdmin}
+        readOnly={!isAdmin && template.organization_id === null}
       />
     </section>
   );

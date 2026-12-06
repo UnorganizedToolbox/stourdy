@@ -26,14 +26,6 @@ export default async function NewDeckPage() {
     ? await supabase.from('organizations').select('id, name').order('name')
     : { data: [] };
 
-  if (isAdmin && (!organizations || organizations.length === 0)) {
-    return (
-      <section className="flex-1 flex flex-col gap-6 max-w-[900px] mx-auto w-full px-6 pt-2 pb-6">
-        <p className="text-sm text-slate-500">団体がまだ登録されていません。先に<Link href="/admin/organizations" className="text-brand-600 hover:underline">団体管理</Link>から作成してください。</p>
-      </section>
-    );
-  }
-
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[900px] mx-auto w-full px-6 pt-2 pb-6">
       <div className="flex items-center gap-4 mb-2">

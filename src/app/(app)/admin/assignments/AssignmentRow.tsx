@@ -22,6 +22,7 @@ export default function AssignmentRow({
   organizationName,
   targetType,
   targetCount,
+  targetOrgCount,
   deliveryMode,
   dueAt,
   gradingMode,
@@ -32,6 +33,7 @@ export default function AssignmentRow({
   organizationName: string;
   targetType: string;
   targetCount: number;
+  targetOrgCount: number;
   deliveryMode: string;
   dueAt: string | null;
   gradingMode: string;
@@ -53,14 +55,14 @@ export default function AssignmentRow({
 
   return (
     <div className="flex items-center justify-between px-6 py-4 gap-4">
-      <div className="min-w-0">
+      <Link href={`/admin/assignments/${id}`} className="min-w-0 flex-1">
         <p className="font-bold text-sm text-slate-700 dark:text-slate-200 truncate">{title}</p>
         <p className="text-[10px] text-slate-400 mt-0.5">
-          {organizationName} ・ {targetType === 'organization' ? '団体全員' : targetType === 'all' ? '全団体・全員' : `生徒${targetCount}名`} ・ {DELIVERY_MODE_LABEL[deliveryMode]}
+          {organizationName} ・ {targetType === 'organization' ? '団体全員' : targetType === 'organizations' ? `${targetOrgCount}団体の全員` : targetType === 'all' ? '全団体・全員' : `生徒${targetCount}名`} ・ {DELIVERY_MODE_LABEL[deliveryMode]}
           {dueAt && ` (締切 ${formatJstDateTime(dueAt)})`} ・ {GRADING_MODE_LABEL[gradingMode]} ・ {formatJstDate(createdAt)}
         </p>
         {error && <p className="text-rose-500 text-xs font-bold mt-1">{error}</p>}
-      </div>
+      </Link>
       <div className="flex items-center gap-1 shrink-0">
         <Link
           href={`/admin/assignments/${id}/edit`}

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import DeliveryForm from "./DeliveryForm";
+import { loadDeliveryChoices } from "./choices";
 
 export default async function DeliverProblemPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
@@ -26,13 +27,8 @@ export default async function DeliverProblemPage(props: { params: Promise<{ id: 
     );
   }
 
-  const { data: students } = await supabase
-    .from('profiles')
-    .select('id, name, student_id')
-    .eq('organization_id', template.organization_id)
-    .eq('role', 'student')
-    .eq('status', 'active')
-    .order('name');
+  const isAdmin = profile.role === 'admin';
+  const { students, organizations } = await loadDeliveryChoices(supabase, isAdmin, profile.organization_id);
 
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[700px] mx-auto w-full px-6 pt-2 pb-6">
@@ -46,7 +42,7 @@ export default async function DeliverProblemPage(props: { params: Promise<{ id: 
         </div>
       </div>
 
-      <DeliveryForm target={{ kind: 'template', id: template.id }} students={students || []} isAdmin={profile.role === 'admin'} />
+      <DeliveryForm target={{ kind: 'template', id: template.id }} students={students} organizations={organizations} isAdmin={isAdmin} />
     </section>
   );
 }

@@ -71,6 +71,7 @@ export default function ProblemTemplateForm({
   organizations,
   isAdmin,
   initialOrganizationId,
+  readOnly = false,
 }: {
   templateId?: string;
   initialTitle?: string;
@@ -83,11 +84,13 @@ export default function ProblemTemplateForm({
   organizations: { id: string; name: string }[];
   isAdmin: boolean;
   initialOrganizationId?: string | null;
+  // 教師がオフィシャルのテンプレートを開いたとき。中身の確認とプレビューだけできる。
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialTitle);
   const [kind, setKind] = useState<TemplateKind>(initialKind);
-  const [organizationId, setOrganizationId] = useState(initialOrganizationId || organizations[0]?.id || '');
+  const [organizationId, setOrganizationId] = useState(initialOrganizationId ?? ''); // 空文字 = オフィシャル
   const [variables, setVariables] = useState<VariableDef[]>(initialVariables);
   const [constraints, setConstraints] = useState<string[]>(initialConstraints);
   const [problemTemplate, setProblemTemplate] = useState(initialProblemTemplate);
@@ -216,8 +219,8 @@ export default function ProblemTemplateForm({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* 左パネル */}
-      <div className="flex flex-col gap-6">
+      {/* 左パネル。閲覧のみのときは入力欄をまとめて無効にする */}
+      <fieldset disabled={readOnly} className="flex flex-col gap-6 min-w-0">
         <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
           <div>
             <label className="text-sm font-bold text-slate-700 dark:text-slate-200 block mb-1">タイトル</label>
@@ -255,6 +258,7 @@ export default function ProblemTemplateForm({
                 onChange={e => setOrganizationId(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 outline-none"
               >
+                <option value="">オフィシャル(全団体の教師が使える)</option>
                 {organizations.map(o => (
                   <option key={o.id} value={o.id}>{o.name}</option>
                 ))}
@@ -378,7 +382,7 @@ export default function ProblemTemplateForm({
             </div>
           </div>
         )}
-      </div>
+      </fieldset>
 
       {/* 右パネル */}
       <div className="flex flex-col gap-6">
@@ -504,6 +508,9 @@ export default function ProblemTemplateForm({
           )}
         </div>
 
+        {readOnly ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 text-right">オフィシャルのテンプレートは編集できません。デッキへの追加と配信はできます。</p>
+        ) : (
         <div className="flex justify-between items-center">
           {templateId ? (
             <button
@@ -527,6 +534,7 @@ export default function ProblemTemplateForm({
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
