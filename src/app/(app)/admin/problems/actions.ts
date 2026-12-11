@@ -216,10 +216,11 @@ export async function deleteTemplate(id: string) {
 
   // デッキ(配信用の内部デッキを含む)から使われている間は消さない。消すとデッキから黙って外れ、
   // 配信中の課題が空になるため。
-  const { data: referencing } = await supabase
+  const { data: referencing, error: refError } = await supabase
     .from('deck_items')
     .select('problem_decks:parent_deck_id (title, is_implicit)')
     .eq('child_template_id', id);
+  if (refError) throw new Error('使われているデッキを確認できなかったため、削除しませんでした');
   if (referencing && referencing.length > 0) {
     const decks = referencing.map(r => r.problem_decks as unknown as { title: string; is_implicit: boolean } | null);
     const named = decks.filter(d => d && !d.is_implicit).map(d => d!.title);

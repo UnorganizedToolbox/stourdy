@@ -24,19 +24,22 @@ export async function loadKyotsuProgress(
   const target = targetDate && targetDate > today ? targetDate : KYOTSU_MATH_DATE;
   const empty: KyotsuProgress = { points: [], daily: [], prediction: [], fitKind: null, targetDate: target, predictedAtTarget: null, stdDev: null };
 
-  const { data: attempts } = await supabase
+  // 取得に失敗したときに「記録なし」として返すと、週次の分析が誤った内容で保存されるので例外にする
+  const { data: attempts, error: attemptsError } = await supabase
     .from('problem_attempts')
     .select('assignment_id, score, submitted_at')
     .eq('student_id', studentId)
     .eq('status', 'graded')
     .not('submitted_at', 'is', null);
+  if (attemptsError) throw new Error(`共通テスト類題の得点の取得に失敗しました: ${attemptsError.message}`);
   if (!attempts || attempts.length === 0) return empty;
 
   const assignmentIds = [...new Set(attempts.map(a => a.assignment_id as string))];
-  const { data: assignments } = await supabase
+  const { data: assignments, error: assignmentsError } = await supabase
     .from('problem_assignments')
     .select('id, problem_decks:deck_id (exam_category)')
     .in('id', assignmentIds);
+  if (assignmentsError) throw new Error(`共通テスト類題の配信の取得に失敗しました: ${assignmentsError.message}`);
   const kyotsuIds = new Set(
     (assignments || [])
       .filter(a => (a.problem_decks as unknown as { exam_category: string | null } | null)?.exam_category === 'kyotsu')

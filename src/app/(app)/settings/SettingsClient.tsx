@@ -93,9 +93,10 @@ function SettingsContent() {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         setUserId(user.id);
-        const { data: profile } = await supabase.from('profiles').select('avatar_seed, saved_avatars, name, target_date, target_title, nickname_locked, grade_level, organization_id, rule_overrides, google_token, goal_accuracy, goal_weekly_minutes').eq('id', user.id).single();
+        const { data: profile } = await supabase.from('profiles').select('avatar_seed, saved_avatars, name, target_date, target_title, nickname_locked, grade_level, organization_id, rule_overrides, goal_accuracy, goal_weekly_minutes').eq('id', user.id).single();
+        const { data: googleTokens } = await supabase.from('user_google_tokens').select('user_id').eq('user_id', user.id).maybeSingle();
+        setGoogleLinked(!!googleTokens);
         if (profile) {
-          setGoogleLinked(!!profile.google_token);
           if (profile.name) setName(profile.name);
           setNicknameLocked(!!profile.nickname_locked);
           if (profile.target_title) setTargetTitle(profile.target_title);

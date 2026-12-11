@@ -14,14 +14,20 @@ export async function GET(request: Request) {
     if (!error && data?.session) {
       const session = data.session;
 
-      // Google のアクセストークン・リフレッシュトークンを profiles に保存する。
+      // Google のアクセストークン・リフレッシュトークンを、本人だけが読める user_google_tokens に保存する
+      // (profiles は同じ団体の教師・生徒からも読めるため、そこには置かない)。
       // refresh_token は access_type=offline + prompt=consent により毎回発行される想定。
       if (session.provider_token) {
-        const updatePayload: Record<string, string> = { google_token: session.provider_token };
+        const row: Record<string, string> = {
+          user_id: session.user.id,
+          access_token: session.provider_token,
+          updated_at: new Date().toISOString(),
+        };
         if (session.provider_refresh_token) {
-          updatePayload.google_refresh_token = session.provider_refresh_token;
+          row.refresh_token = session.provider_refresh_token;
         }
-        await supabase.from('profiles').update(updatePayload).eq('id', session.user.id);
+        const { error: tokenError } = await supabase.from('user_google_tokens').upsert(row, { onConflict: 'user_id' });
+        if (tokenError) console.error('Failed to save Google tokens', tokenError);
       }
 
       const forwardedHost = request.headers.get('x-forwarded-host')

@@ -47,13 +47,17 @@ export async function getGoogleCalendarEventsInRange(
   timeMinISO: string,
   timeMaxISO: string
 ): Promise<{ linked: boolean; events: GoogleCalendarEvent[] }> {
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('google_token, google_refresh_token')
-    .eq('id', userId)
-    .single();
+  const { data: tokens, error: tokenError } = await supabase
+    .from('user_google_tokens')
+    .select('access_token, refresh_token')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (tokenError) {
+    console.error('Failed to load Google tokens', tokenError);
+    return { linked: false, events: [] };
+  }
 
-  if (!profile?.google_token) {
+  if (!tokens?.access_token) {
     return { linked: false, events: [] };
   }
 
@@ -63,16 +67,16 @@ export async function getGoogleCalendarEventsInRange(
   try {
     const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMinISO)}&timeMax=${encodeURIComponent(timeMaxISO)}&singleEvents=true&orderBy=startTime`;
 
-    let accessToken = profile.google_token as string;
+    let accessToken = tokens.access_token as string;
     let response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
 
-    if (response.status === 401 && profile.google_refresh_token) {
-      const newAccessToken = await refreshGoogleAccessToken(profile.google_refresh_token);
+    if (response.status === 401 && tokens.refresh_token) {
+      const newAccessToken = await refreshGoogleAccessToken(tokens.refresh_token);
       if (!newAccessToken) {
         return { linked: true, events: [] };
       }
       accessToken = newAccessToken;
-      await supabase.from('profiles').update({ google_token: newAccessToken }).eq('id', userId);
+      await supabase.from('user_google_tokens').update({ access_token: newAccessToken, updated_at: new Date().toISOString() }).eq('user_id', userId);
       response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
     }
 

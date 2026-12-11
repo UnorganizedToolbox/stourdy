@@ -140,10 +140,8 @@ export async function loadCompletedWorkSegments(
       .order('id', { ascending: true })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
-    if (error) {
-      console.error('Failed to load pomodoro work segments', error);
-      return [];
-    }
+    // 失敗を「記録なし」として返すと、週次の分析が「学習ゼロ」として保存されるので例外にする
+    if (error) throw new Error(`ポモドーロの記録の取得に失敗しました: ${error.message}`);
     rows.push(...(data as PomodoroEventRow[]));
     if (data.length < PAGE_SIZE) break;
   }

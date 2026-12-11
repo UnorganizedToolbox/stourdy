@@ -124,12 +124,13 @@ export async function generateWeeklyReports(admin: SupabaseClient, opts: Generat
   }
 
   // この週に締切があった課題(全員分をまとめて取り、生徒ごとに対象かどうかを判定する)
-  const { data: dueRows } = await admin
+  const { data: dueRows, error: dueError } = await admin
     .from('problem_assignments')
     .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at')
     .eq('delivery_mode', 'deadline')
     .gte('due_at', weekStartISO)
     .lt('due_at', weekEndISO);
+  if (dueError) throw new Error(`この週に締切のあった課題の取得に失敗しました: ${dueError.message}`);
   const dueAssignments = (dueRows || []) as (AssignmentTargetInfo & { id: string })[];
 
   for (const [index, student] of students.entries()) {
@@ -170,7 +171,9 @@ async function generateOne(
   const weekEndDate = addDays(ctx.weekStart, 7);
   const due = ctx.dueAssignments.filter(a => assignmentTargetsStudent(a, student));
 
-  const [work, { data: attemptRows }, { data: examRows }, { data: dueAttempts }, kyotsu] = await Promise.all([
+  // どれかの取得に失敗したら、この生徒の分析は作らない(空のデータで「学習ゼロ・未提出」と書いて保存しないため)。
+  // 呼び出し側が失敗として数え、次の生徒に進む。
+  const [work, attemptRes, examRes, dueRes, kyotsu] = await Promise.all([
     // 型は SSR 用クライアントだが、問い合わせの形は同じ
     loadCompletedWorkSegments(admin as never, student.id, { sinceISO: ctx.prevWeekStartISO, untilISO: ctx.weekEndISO }),
     admin
@@ -192,9 +195,15 @@ async function generateOne(
         .eq('student_id', student.id)
         .in('assignment_id', due.map(a => a.id))
         .in('status', ['submitted', 'graded'])
-      : Promise.resolve({ data: [] as { assignment_id: string; submitted_at: string | null }[] }),
+      : Promise.resolve({ data: [] as { assignment_id: string; submitted_at: string | null }[], error: null }),
     loadKyotsuProgress(admin, student.id, student.target_date, weekEndDate),
   ]);
+  if (attemptRes.error) throw new Error(`解答の取得に失敗しました: ${attemptRes.error.message}`);
+  if (examRes.error) throw new Error(`テストの記録の取得に失敗しました: ${examRes.error.message}`);
+  if (dueRes.error) throw new Error(`締切のあった課題の提出の取得に失敗しました: ${dueRes.error.message}`);
+  const attemptRows = attemptRes.data;
+  const examRows = examRes.data;
+  const dueAttempts = dueRes.data;
 
   const attempts = (attemptRows || []).map(a => ({
     submittedAt: a.submitted_at as string,
@@ -203,9 +212,10 @@ async function generateOne(
     subResults: a.sub_results as AttemptInput['subResults'],
   }));
   const templateIds = [...new Set(attempts.flatMap(a => (a.questions ?? []).map(q => q.templateId)))];
-  const { data: templates } = templateIds.length > 0
+  const { data: templates, error: templatesError } = templateIds.length > 0
     ? await admin.from('problem_templates').select('id, title').in('id', templateIds)
-    : { data: [] as { id: string; title: string }[] };
+    : { data: [] as { id: string; title: string }[], error: null };
+  if (templatesError) throw new Error(`問題の名前の取得に失敗しました: ${templatesError.message}`);
 
   const submittedOnTime = new Set(
     (dueAttempts || [])

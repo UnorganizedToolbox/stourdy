@@ -6,12 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import DeliveryForm from "../../../problems/[id]/deliver/DeliveryForm";
 import { loadDeliveryChoices } from "../../../problems/[id]/deliver/choices";
 
-// datetime-local入力欄はローカルタイムゾーンの"YYYY-MM-DDTHH:mm"を要求する
-function toLocalDatetimeInputValue(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+import { jstDatetimeLocalValue } from "@/lib/formatDate";
 
 export default async function EditAssignmentPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
@@ -71,7 +66,7 @@ export default async function EditAssignmentPage(props: { params: Promise<{ id: 
           targetStudentIds: (assignment.target_student_ids as string[] | null) || [],
           targetOrganizationIds,
           deliveryMode: assignment.delivery_mode,
-          dueAt: assignment.due_at ? toLocalDatetimeInputValue(assignment.due_at) : '',
+          dueAt: assignment.due_at ? jstDatetimeLocalValue(assignment.due_at) : '',
           gradingMode: assignment.grading_mode,
         }}
       />

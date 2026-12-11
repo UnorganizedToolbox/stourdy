@@ -497,7 +497,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
     setAwaitingDecision(true);
 
     // 記録とレベルアップ判定はバックグラウンドで実行し、結果が来たらモーダルで通知する
-    logPomodoro(effectiveSubject, 25, rating)
+    logPomodoro(effectiveSubject, 25, rating, undefined, sessionId ?? undefined)
       .then((res) => {
         if (res?.levelUp) setLevelUpData(res.levelUp);
       })

@@ -1,34 +1,31 @@
 import { createClient } from "@/utils/supabase/server";
 import { ACHIEVEMENTS_DICT } from "./achievements";
-import { calc_Lv_from_EXP } from "./level";
+import { grantExp } from "./grant";
+import { jstDateStr, weekStartOf } from "@/lib/formatDate";
+
+// 一意制約に当たった(同時に実行された別の評価が先に記録した)
+const UNIQUE_VIOLATION = '23505';
 
 export async function evaluateAchievements(userId: string) {
   const supabase = await createClient();
   
-  // Get user profile
-  const { data: profile } = await supabase
+  // 取得に失敗したときに空として続けると、達成済みの実績をもう一度付与してしまうので、例外にする
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('*')
+    .select('current_streak_days, total_study_minutes')
     .eq('id', userId)
     .single();
-    
-  if (!profile) return null;
+  if (profileError || !profile) throw new Error(`プロフィールの取得に失敗しました: ${profileError?.message ?? '見つかりません'}`);
 
-  // Time boundaries based on JST/Local concept
-  // DAILY: Resets at 00:00
-  // WEEKLY: Resets at Monday 00:00
-  const todayStr = new Date().toISOString().split('T')[0];
-  const now = new Date();
-  const dayOfWeek = now.getDay();
-  const diff = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
-  const startOfWeekDate = new Date(now.setDate(diff));
-  const startOfWeekStr = startOfWeekDate.toISOString().split('T')[0];
+  // 日次は日本時間の0時、週次は日本時間の月曜0時で区切る(サーバーは UTC なので明示する)
+  const todayStr = jstDateStr();
+  const startOfWeekStr = weekStartOf(todayStr);
 
-  // Fetch all activity logs
-  const { data: allLogs } = await supabase
+  const { data: allLogs, error: logsError } = await supabase
     .from('student_activity_logs')
     .select('activity_type, activity_date, metadata')
     .eq('student_id', userId);
+  if (logsError) throw new Error(`活動の記録の取得に失敗しました: ${logsError.message}`);
 
   const logs = allLogs || [];
 
@@ -66,11 +63,12 @@ export async function evaluateAchievements(userId: string) {
   }
 
   // Get currently unlocked permanent achievements
-  const { data: unlockedData } = await supabase
+  const { data: unlockedData, error: unlockedError } = await supabase
     .from('student_achievements')
     .select('achievement_id')
     .eq('student_id', userId);
-    
+  if (unlockedError) throw new Error(`実績の取得に失敗しました: ${unlockedError.message}`);
+
   const unlockedIds = unlockedData?.map(a => a.achievement_id) || [];
   
   let totalExpGained = 0;
@@ -129,47 +127,29 @@ export async function evaluateAchievements(userId: string) {
 
   if (newlyUnlocked.length === 0 && newlyRewardedMissions.length === 0) return null;
 
-  // Insert new permanent achievements + mission reward logs (並列実行して待ち時間を短縮)
-  await Promise.all([
+  // 実績は (student_id, achievement_id)、ミッションは (student_id, activity_date, mission_id) に一意制約がある。
+  // 同時に評価が走って先に記録された分は、一意制約に当たるので EXP を足さない(二重付与を防ぐ)。
+  const results = await Promise.all([
     ...newlyUnlocked.map(u => supabase.from('student_achievements').insert({
       student_id: userId,
       achievement_id: u.id
-    })),
+    }).then(r => ({ error: r.error, exp: u.exp as number }))),
     ...newlyRewardedMissions.map(mId => supabase.from('student_activity_logs').insert({
       student_id: userId,
       activity_type: 'MISSION_REWARDED',
       activity_date: todayStr,
       metadata: { mission_id: mId }
-    })),
+    }).then(r => ({ error: r.error, exp: (ACHIEVEMENTS_DICT[mId]?.expReward ?? 0) as number }))),
   ]);
+  const failed = results.find(r => r.error && r.error.code !== UNIQUE_VIOLATION);
+  if (failed?.error) throw new Error(`実績の記録に失敗しました: ${failed.error.message}`);
+  totalExpGained = results.filter(r => !r.error).reduce((sum, r) => sum + r.exp, 0);
 
-  // Handle EXP using pure calc_Lv_from_EXP
-  const currentTotalExp = profile.exp || 0;
-  const oldLevelData = calc_Lv_from_EXP(currentTotalExp);
-  
-  const newTotalExp = currentTotalExp + totalExpGained;
-  const newLevelData = calc_Lv_from_EXP(newTotalExp);
-  
-  let currentStones = profile.free_stones || 0;
-  let rewardStones = 0;
-  
-  if (newLevelData.level > oldLevelData.level) {
-    rewardStones = (newLevelData.level - oldLevelData.level) * 50;
-    currentStones += rewardStones;
-  }
-  
-  const { error: profErr } = await supabase.from('profiles').update({
-    exp: newTotalExp,
-    free_stones: currentStones
-  }).eq('id', userId);
-  
-  if (profErr) console.error('engine profile err:', profErr);
+  const levelUp = await grantExp(userId, totalExpGained);
 
   return {
     achievements: newlyUnlocked,
     missions: newlyRewardedMissions,
-    levelUp: (newLevelData.level > oldLevelData.level) 
-      ? { oldLevel: oldLevelData.level, newLevel: newLevelData.level, rewardStones } 
-      : null
+    levelUp
   };
 }

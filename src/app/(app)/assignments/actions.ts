@@ -15,7 +15,7 @@ import {
   DEFAULT_EXP_RATES,
   type ExpRatesConfig,
 } from "@/lib/cbt/expReward";
-import { calc_Lv_from_EXP } from "@/lib/gamification/level";
+import { createAdminClient } from "@/utils/supabase/admin";
 import type { TemplateKind, SubQuestionDef, PairItem, VariableDef, ResolvedVariables } from "@/lib/cbt/types";
 
 async function verifyStudent() {
@@ -48,20 +48,26 @@ async function loadAssignment(supabase: SupabaseClient, assignmentId: string): P
 
 // これまでの自己ベスト正答率(採点済みの過去挑戦の最大score)を取得する。
 // deadline/no_deadlineどちらもEXPは「自己ベストからの上昇分」を元に計算するため共通化した。
+// 取得に失敗したときに 0 として扱うと、自己ベストからの上昇分が満点扱いになり EXP を出しすぎるので、例外にする。
 async function loadPreviousBestScore(supabase: SupabaseClient, assignmentId: string, userId: string): Promise<number> {
-  const { data: priorAttempts } = await supabase
+  const { data, error } = await supabase
     .from('problem_attempts')
     .select('score')
     .eq('assignment_id', assignmentId)
     .eq('student_id', userId)
-    .eq('status', 'graded');
-  return (priorAttempts ?? []).reduce((max, a) => Math.max(max, (a.score as number | null) ?? 0), 0);
+    .eq('status', 'graded')
+    .not('score', 'is', null)
+    .order('score', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`これまでの得点の取得に失敗しました: ${error.message}`);
+  return data && data.length > 0 ? Number(data[0].score) : 0;
 }
 
 // exp_rates(管理者が調整可能なEXP係数テーブル)を読み込む。行が無いキーは
 // 実装イメージ文書(v4) 8.2節の既定値にフォールバックする。
 async function loadExpRates(supabase: SupabaseClient): Promise<ExpRatesConfig> {
-  const { data } = await supabase.from('exp_rates').select('key, value');
+  const { data, error } = await supabase.from('exp_rates').select('key, value');
+  if (error) throw new Error(`EXPの係数の取得に失敗しました: ${error.message}`);
   const byKey = new Map((data ?? []).map(r => [r.key as string, Number(r.value)]));
   return {
     singleBaseExp: byKey.get('single.base_exp') ?? DEFAULT_EXP_RATES.singleBaseExp,
@@ -69,25 +75,6 @@ async function loadExpRates(supabase: SupabaseClient): Promise<ExpRatesConfig> {
     singleStreakBonusCapDays: byKey.get('single.streak_bonus_cap_days') ?? DEFAULT_EXP_RATES.singleStreakBonusCapDays,
     assignmentBaseExp: byKey.get('assignment.base_exp') ?? DEFAULT_EXP_RATES.assignmentBaseExp,
   };
-}
-
-// EXP獲得を生徒のprofilesに反映する。レベルアップ時は無償石を付与する
-// (src/lib/gamification/engine.tsの既存ロジックと同じ計算式)。
-async function grantExp(supabase: SupabaseClient, userId: string, expGained: number): Promise<void> {
-  if (expGained <= 0) return;
-  const { data: profile } = await supabase.from('profiles').select('exp, free_stones').eq('id', userId).single();
-  if (!profile) return;
-
-  const oldLevelData = calc_Lv_from_EXP(profile.exp || 0);
-  const newTotalExp = (profile.exp || 0) + expGained;
-  const newLevelData = calc_Lv_from_EXP(newTotalExp);
-
-  let stones = profile.free_stones || 0;
-  if (newLevelData.level > oldLevelData.level) {
-    stones += (newLevelData.level - oldLevelData.level) * 50;
-  }
-
-  await supabase.from('profiles').update({ exp: newTotalExp, free_stones: stones }).eq('id', userId);
 }
 
 // デッキのツリーを、配信対象のデッキを起点にBFSで必要な分だけ読み込む
@@ -102,10 +89,11 @@ async function loadDeckItemsRecursively(supabase: SupabaseClient, rootDeckId: st
     toFetch.forEach(id => visited.add(id));
     if (toFetch.length === 0) break;
 
-    const { data: rows } = await supabase
+    const { data: rows, error } = await supabase
       .from('deck_items')
       .select('parent_deck_id, child_kind, child_deck_id, child_template_id, weight')
       .in('parent_deck_id', toFetch);
+    if (error) throw new Error(`デッキの構成の取得に失敗しました: ${error.message}`);
 
     const nextFrontier: string[] = [];
     for (const row of rows ?? []) {
@@ -134,10 +122,11 @@ interface TemplateRow {
 
 async function loadTemplatesByIds(supabase: SupabaseClient, ids: string[]): Promise<Map<string, TemplateRow>> {
   const uniqueIds = [...new Set(ids)];
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('problem_templates')
     .select('id, kind, variables, constraints, problem_template, sub_questions, pairs')
     .in('id', uniqueIds);
+  if (error) throw new Error(`問題の取得に失敗しました: ${error.message}`);
   return new Map((data ?? []).map(t => [t.id, t as TemplateRow]));
 }
 
@@ -192,13 +181,16 @@ export async function startAttempt(assignmentId: string): Promise<ActionResult> 
       questions.push({ templateId, resolvedVariables: resolved.values });
     }
 
-    const { count: attemptCount } = await supabase
+    const { count: attemptCount, error: countError } = await supabase
       .from('problem_attempts')
       .select('id', { count: 'exact', head: true })
       .eq('assignment_id', assignmentId)
       .eq('student_id', userId);
+    if (countError) return { ok: false, error: `これまでの挑戦の取得に失敗しました: ${countError.message}` };
 
-    const { data, error } = await supabase.from('problem_attempts').insert({
+    // 挑戦の作成はサーバーだけが行う(生徒が直接作れると、好きな問題で挑戦を作れてしまう)。
+    // 配信が自分に向いていることは、上の loadAssignment が生徒の権限(RLS)で読めたことで確かめている。
+    const { data, error } = await createAdminClient().from('problem_attempts').insert({
       assignment_id: assignmentId,
       student_id: userId,
       attempt_number: (attemptCount ?? 0) + 1,
@@ -243,19 +235,21 @@ export async function submitAttempt(input: SubmitAttemptInput): Promise<ActionRe
 
     const { data: attempt, error: attemptError } = await supabase
       .from('problem_attempts')
-      .select('id, student_id, questions, status')
+      .select('id, student_id, assignment_id, questions, status')
       .eq('id', input.attemptId)
       .single();
 
     if (attemptError || !attempt) return { ok: false, error: '挑戦が見つかりません' };
     if (attempt.student_id !== userId) return { ok: false, error: '権限がありません' };
+    // 別の配信の ID を渡されると、その配信の区分・自己ベストで EXP を計算してしまうので照合する
+    if (attempt.assignment_id !== input.assignmentId) return { ok: false, error: '挑戦と配信が一致しません' };
     if (attempt.status !== 'in_progress') return { ok: false, error: 'この挑戦はすでに提出済みです' };
 
     const questions = attempt.questions as QuestionInstance[];
-    if (input.answers.length !== questions.length) {
+    if (!Array.isArray(input.answers) || input.answers.length !== questions.length) {
       return { ok: false, error: '解答の数が問題数と一致しません' };
     }
-    if (input.answers.some(qa => qa.some(a => !a.trim()))) {
+    if (input.answers.some(qa => !Array.isArray(qa) || qa.some(a => typeof a !== 'string' || !a.trim()))) {
       return { ok: false, error: 'すべての解答欄を入力してください' };
     }
 
@@ -279,6 +273,9 @@ export async function submitAttempt(input: SubmitAttemptInput): Promise<ActionRe
           q.resolvedVariables,
         );
         const qAnswers = input.answers[qi] ?? [];
+        if (qAnswers.length !== subAnswers.length) {
+          throw new Error('解答の数が小問の数と一致しません');
+        }
 
         return subAnswers.map((sa, si) => {
           const submittedAnswer = qAnswers[si] ?? '';
@@ -307,37 +304,42 @@ export async function submitAttempt(input: SubmitAttemptInput): Promise<ActionRe
         const previousBest = await loadPreviousBestScore(supabase, input.assignmentId, userId);
         expAwarded = computeNoDeadlineExp(score, previousBest, rates.assignmentBaseExp);
       } else {
-        const { data: priorAttempts } = await supabase
+        const { data: priorAttempts, error: priorError } = await supabase
           .from('problem_attempts')
           .select('submitted_at')
           .eq('assignment_id', input.assignmentId)
           .eq('student_id', userId)
           .eq('status', 'graded')
           .not('submitted_at', 'is', null);
+        if (priorError) throw new Error(`これまでの提出の取得に失敗しました: ${priorError.message}`);
         const pastDates = (priorAttempts ?? []).map(a => toJstDateStr(a.submitted_at as string));
         const streakDays = computeStreakDays(pastDates, toJstDateStr(now));
         expAwarded = computePermanentExp(streakDays, rates);
       }
+      // 生徒の EXP は整数なので、付与する量も表示する量も整数に丸める
+      expAwarded = Math.max(0, Math.round(expAwarded));
     }
 
-    const { error } = await supabase.from('problem_attempts').update({
-      submitted_work: input.work,
-      submitted_answers: input.answers,
-      status: assignment.grading_mode === 'auto_exact' ? 'graded' : 'submitted',
-      sub_results: subResults,
-      score,
-      exp_awarded: expAwarded,
-      submitted_at: now,
-      graded_at: assignment.grading_mode === 'auto_exact' ? now : null,
-    }).eq('id', input.attemptId);
+    // 採点結果の保存と EXP の付与を DB の中で1つのトランザクションにする。in_progress の挑戦だけを
+    // 更新するので、同じ挑戦を同時に2回提出しても1回しか通らない(EXP も1回だけ)。
+    const { data: finalized, error } = await createAdminClient().rpc('finalize_attempt', {
+      p_attempt_id: input.attemptId,
+      p_student_id: userId,
+      p_submitted_work: input.work,
+      p_submitted_answers: input.answers,
+      p_status: assignment.grading_mode === 'auto_exact' ? 'graded' : 'submitted',
+      p_sub_results: subResults,
+      p_score: score,
+      p_exp: expAwarded,
+      p_submitted_at: now,
+    });
 
     if (error) {
       console.error('Failed to submit attempt', error);
       return { ok: false, error: `提出に失敗しました: ${error.message}` };
     }
-
-    if (expAwarded !== null) {
-      await grantExp(supabase, userId, expAwarded);
+    if (!(finalized as { finalized: boolean }[] | null)?.[0]?.finalized) {
+      return { ok: false, error: 'この挑戦はすでに提出済みです' };
     }
 
     revalidatePath(`/assignments/${input.assignmentId}`);

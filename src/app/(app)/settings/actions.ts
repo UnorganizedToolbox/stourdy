@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { createClient } from '@/utils/supabase/server'
-import { resolveEffectiveRules, type RuleMap, type OrgRuleMap } from '@/lib/rules'
+import { loadEffectiveRules } from '@/lib/rulesLoader'
 
 export async function linkGoogleAccount(): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient()
@@ -41,15 +41,6 @@ export async function linkGoogleAccount(): Promise<{ ok: boolean; error?: string
   return { ok: false, error: '連携用のURLを取得できませんでした' }
 }
 
-async function getEffectiveRulesFor(supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string | null, overrides: unknown) {
-  let orgRules: OrgRuleMap = {};
-  if (organizationId) {
-    const { data: org } = await supabase.from('organizations').select('rules').eq('id', organizationId).single();
-    orgRules = (org?.rules as OrgRuleMap) || {};
-  }
-  return resolveEffectiveRules(orgRules, overrides as RuleMap);
-}
-
 // プロフィール設定の保存。ニックネーム変更が(個別ロックまたは団体ルールで)禁止されている場合は
 // name フィールドのみ更新せずスキップする(他の項目は通常通り保存する)。
 export async function saveProfileSettings(input: {
@@ -64,10 +55,10 @@ export async function saveProfileSettings(input: {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('ログインしていません')
 
-  const { data: profile } = await supabase.from('profiles').select('nickname_locked, organization_id, rule_overrides').eq('id', user.id).single()
-  if (!profile) throw new Error('プロフィールが見つかりません')
+  const { data: profile, error: profileError } = await supabase.from('profiles').select('nickname_locked').eq('id', user.id).single()
+  if (profileError || !profile) throw new Error('プロフィールが見つかりません')
 
-  const effective = await getEffectiveRulesFor(supabase, profile.organization_id, profile.rule_overrides)
+  const effective = await loadEffectiveRules(supabase, user.id)
   const nicknameBlocked = !!profile.nickname_locked || effective.disable_nickname_change
 
   const goalAccuracy = input.goalAccuracy.trim() === '' ? null : Number(input.goalAccuracy)

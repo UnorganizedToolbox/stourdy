@@ -35,3 +35,34 @@ export function startOfJstDayISO(now: Date = new Date()): string {
   const jstMs = now.getTime() + JST_OFFSET_MS;
   return new Date(Math.floor(jstMs / DAY_MS) * DAY_MS - JST_OFFSET_MS).toISOString();
 }
+
+// 日本時間の日付('YYYY-MM-DD')。サーバー(UTC)で toISOString().split('T')[0] を使うと、
+// 日本時間の0〜9時が前日になる。
+export function jstDateStr(input: string | number | Date = new Date()): string {
+  return new Date(new Date(input).getTime() + JST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+// 'YYYY-MM-DD' を含む週の月曜('YYYY-MM-DD')
+export function weekStartOf(dateStr: string): string {
+  const ms = Date.parse(`${dateStr}T00:00:00Z`);
+  const weekday = new Date(ms).getUTCDay(); // 0=日曜
+  const back = weekday === 0 ? 6 : weekday - 1;
+  return new Date(ms - back * DAY_MS).toISOString().slice(0, 10);
+}
+
+// 'YYYY-MM-DD' 同士の日数の差(to - from)。暦の日付で数えるので、時刻に左右されない。
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+// datetime-local の入力欄に入れる、日本時間の 'YYYY-MM-DDTHH:mm'。
+// サーバー(UTC)で getHours() を使うと UTC の時刻になり、そのまま保存すると9時間ずれる。
+export function jstDatetimeLocalValue(input: string | number | Date): string {
+  return new Date(new Date(input).getTime() + JST_OFFSET_MS).toISOString().slice(0, 16);
+}
+
+// datetime-local の入力欄の値('YYYY-MM-DDTHH:mm')を日本時間として解釈し、ISO 文字列にする。
+// new Date(value) はブラウザのタイムゾーンで解釈するので、日本以外の設定の端末では締切がずれる。
+export function jstDatetimeLocalToISO(value: string): string {
+  return new Date(`${value}:00+09:00`).toISOString();
+}

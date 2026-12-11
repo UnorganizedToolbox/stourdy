@@ -36,17 +36,20 @@ async function verifyAdminOrTeacher() {
 
 // 団体の人数上限(-1 は無制限)をチェックする。上限に達している場合は例外を投げる。
 async function checkOrgCapacity(supabase: SupabaseClient, organizationId: string) {
-  const { data: org } = await supabase.from('organizations').select('member_limit').eq('id', organizationId).single();
-  if (!org || org.member_limit === -1) return;
+  // 取得に失敗したときに上限の確認を飛ばすと、上限を超えて登録できてしまうので例外にする
+  const { data: org, error: orgError } = await supabase.from('organizations').select('member_limit').eq('id', organizationId).single();
+  if (orgError || !org) throw new Error('団体の人数の上限を確認できませんでした');
+  if (org.member_limit === -1) return;
 
-  const { count } = await supabase
+  const { count, error: countError } = await supabase
     .from('profiles')
     .select('id', { count: 'exact', head: true })
     .eq('organization_id', organizationId)
     .eq('status', 'active')
     .in('role', ['student', 'teacher']);
+  if (countError || count === null) throw new Error('団体の人数を確認できませんでした');
 
-  if ((count || 0) >= org.member_limit) {
+  if (count >= org.member_limit) {
     throw new Error(`この団体は人数の上限(${org.member_limit}人)に達しています`);
   }
 }

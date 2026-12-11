@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
 import GamePortalClient from "./GamePortalClient";
-import { resolveEffectiveRules, type RuleMap, type OrgRuleMap } from "@/lib/rules";
+import { loadEffectiveRules } from "@/lib/rulesLoader";
+import { jstDateStr, weekStartOf } from "@/lib/formatDate";
 
 export default async function GamePortalPage() {
   const supabase = await createClient();
@@ -13,13 +14,9 @@ export default async function GamePortalPage() {
     redirect('/login');
   }
 
-  // Get Dates
-  const todayStr = new Date().toISOString().split('T')[0];
-  const now = new Date();
-  const dayOfWeek = now.getDay();
-  const diff = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
-  const startOfWeekDate = new Date(now.setDate(diff));
-  const startOfWeekStr = startOfWeekDate.toISOString().split('T')[0];
+  // 日次は日本時間の0時、週次は日本時間の月曜0時で区切る(サーバーは UTC なので明示する)
+  const todayStr = jstDateStr();
+  const startOfWeekStr = weekStartOf(todayStr);
 
   // 以下はすべてuser.idだけに依存し互いに独立しているため並列に取得する
   const [
@@ -42,12 +39,7 @@ export default async function GamePortalPage() {
       .eq('student_id', user.id).eq('activity_type', 'MISSION_REWARDED').gte('activity_date', startOfWeekStr),
   ]);
 
-  let orgRules: OrgRuleMap = {};
-  if (profile?.organization_id) {
-    const { data: org } = await supabase.from('organizations').select('rules').eq('id', profile.organization_id).single();
-    orgRules = (org?.rules as OrgRuleMap) || {};
-  }
-  const effectiveRules = resolveEffectiveRules(orgRules, profile?.rule_overrides as RuleMap);
+  const effectiveRules = await loadEffectiveRules(supabase, user.id);
   if (effectiveRules.disable_gamification) {
     redirect('/');
   }

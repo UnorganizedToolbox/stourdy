@@ -4,7 +4,9 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { evaluateAchievements } from "@/lib/gamification/engine";
-import { resolveEffectiveRules, type RuleMap, type OrgRuleMap } from "@/lib/rules";
+import { addStudyMinutes } from "@/lib/gamification/grant";
+import { jstDateStr } from "@/lib/formatDate";
+import { loadEffectiveRules } from "@/lib/rulesLoader";
 import { FAVORITE_QUESTION_LIMIT, RESOLVED_QUESTION_RETENTION_LIMIT, RESOLVED_QUESTION_RETENTION_DAYS } from "@/lib/qaLimits";
 import { countCompletedWork } from "@/lib/pomodoroAnalyticsLoader";
 import { qaImagePath, signQaImages } from "@/lib/qaImages";
@@ -81,12 +83,13 @@ export async function askQuestion(formData: FormData) {
   const supabase = await createClient();
 
   // Check if questions are disabled by admin
-  const { data: configLogs } = await supabase
+  const { data: configLogs, error: configError } = await supabase
     .from('student_activity_logs')
     .select('metadata')
     .eq('activity_type', 'SYSTEM_CONFIG')
     .order('created_at', { ascending: false })
     .limit(1);
+  if (configError) throw new Error('質問の受付状況を確認できませんでした。時間をおいてもう一度お試しください。');
 
   if (configLogs && configLogs.length > 0 && configLogs[0].metadata) {
     const meta = configLogs[0].metadata as any;
@@ -107,13 +110,7 @@ export async function askQuestion(formData: FormData) {
 
   if (!user) throw new Error('ログインしていません');
 
-  const { data: askerProfile } = await supabase.from('profiles').select('organization_id, rule_overrides').eq('id', user.id).single();
-  let orgRules: OrgRuleMap = {};
-  if (askerProfile?.organization_id) {
-    const { data: org } = await supabase.from('organizations').select('rules').eq('id', askerProfile.organization_id).single();
-    orgRules = (org?.rules as OrgRuleMap) || {};
-  }
-  const effective = resolveEffectiveRules(orgRules, askerProfile?.rule_overrides as RuleMap);
+  const effective = await loadEffectiveRules(supabase, user.id);
   if (effective.disable_questions) {
     throw new Error('教師/管理者によって質問の投稿が禁止されています。');
   }
@@ -206,13 +203,7 @@ export async function replyToQuestion(formData: FormData) {
   if (question.student_uuid !== user.id) throw new Error('この質問に返信する権限がありません');
   if (question.status === 'resolved') throw new Error('解決済みの質問には返信できません');
 
-  const { data: askerProfile } = await supabase.from('profiles').select('organization_id, rule_overrides').eq('id', user.id).single();
-  let orgRules: OrgRuleMap = {};
-  if (askerProfile?.organization_id) {
-    const { data: org } = await supabase.from('organizations').select('rules').eq('id', askerProfile.organization_id).single();
-    orgRules = (org?.rules as OrgRuleMap) || {};
-  }
-  const effective = resolveEffectiveRules(orgRules, askerProfile?.rule_overrides as RuleMap);
+  const effective = await loadEffectiveRules(supabase, user.id);
   if (effective.disable_questions) {
     throw new Error('教師/管理者によって質問箱の利用が禁止されています。');
   }
@@ -279,11 +270,12 @@ export async function toggleQuestionFavorite(questionId: string) {
   const nextValue = !question.is_favorited;
 
   if (nextValue) {
-    const { count } = await supabase
+    const { count, error: countError } = await supabase
       .from('questions')
       .select('id', { count: 'exact', head: true })
       .eq('student_uuid', user.id)
       .eq('is_favorited', true);
+    if (countError) throw new Error('お気に入りの件数を確認できませんでした');
 
     if ((count || 0) >= FAVORITE_QUESTION_LIMIT) {
       throw new Error(`お気に入りは最大${FAVORITE_QUESTION_LIMIT}件までです`);
@@ -339,36 +331,38 @@ export async function getTodayPomoCount(startOfDayISO: string): Promise<number> 
   return countCompletedWork(supabase, user.id, startOfDayISO);
 }
 
-export async function logPomodoro(subject: string, minutes: number = 25, concentrationRating?: number, memo?: string) {
+// 1回の作業として記録できる長さの上限(分)。クライアントから渡される値なので、極端な値で学習時間や
+// 学習時間の実績を水増しできないように切り詰める。
+const MAX_POMODORO_MINUTES = 60;
+
+export async function logPomodoro(subject: string, minutes: number = 25, concentrationRating?: number, memo?: string, sessionId?: string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) throw new Error('ログインしていません');
 
+  const safeMinutes = Math.min(MAX_POMODORO_MINUTES, Math.max(0, Math.round(Number(minutes) || 0)));
+
   // 完了そのものの記録はpomodoro_events(logPomodoroEvent経由のCOMPLETE)が正なので、
   // ここでは重複して記録しない。student_activity_logsは実績評価・EXP・科目別集計専用に残す。
-  const metadata: Record<string, string | number> = { minutes, subject };
+  const metadata: Record<string, string | number> = { minutes: safeMinutes, subject };
   if (concentrationRating) metadata.concentrationRating = concentrationRating;
   if (memo) metadata.memo = memo;
+  if (sessionId) metadata.session_id = sessionId;
 
-  // activity_logsの記録と、更新前のtotal_study_minutesの読み取りは互いに独立しているため並列に行う
-  const [{ error: actErr }, { data: profile }] = await Promise.all([
-    supabase.from('student_activity_logs').insert({
-      student_id: user.id,
-      activity_type: 'POMODORO_COMPLETED',
-      metadata
-    }),
-    supabase.from('profiles').select('total_study_minutes').eq('id', user.id).single(),
-  ]);
+  // 同じセッションの完了は1回だけ記録する(student_activity_logs の一意制約)。通信の再送などで
+  // 2回呼ばれても、学習時間・実績が二重に付かない。日付は日本時間で記録する。
+  const { error: actErr } = await supabase.from('student_activity_logs').insert({
+    student_id: user.id,
+    activity_type: 'POMODORO_COMPLETED',
+    activity_date: jstDateStr(),
+    metadata
+  });
+  if (actErr?.code === '23505') return null;
   if (actErr) throw new Error('activity logs insert error: ' + actErr.message);
 
-  // profiles の total_study_minutes を更新
-  if (profile) {
-    const { error: profErr } = await supabase.from('profiles').update({
-      total_study_minutes: (profile.total_study_minutes || 0) + minutes
-    }).eq('id', user.id);
-  if (profErr) throw new Error('profile update error: ' + profErr.message);
-  }
+  // 学習時間は DB の中で足す(読んでから書くと、同時に記録したときに片方が消えるため)
+  await addStudyMinutes(user.id, safeMinutes);
 
   // 実績とレベルアップの自動評価
   const evaluationResult = await evaluateAchievements(user.id);

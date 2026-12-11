@@ -200,15 +200,17 @@ export async function deleteDeck(id: string) {
     throw new Error('オフィシャルや他の団体のデッキは削除できません');
   }
 
-  const { data: assignments } = await supabase.from('problem_assignments').select('id').eq('deck_id', id).limit(1);
+  const { data: assignments, error: assignmentsError } = await supabase.from('problem_assignments').select('id').eq('deck_id', id).limit(1);
+  if (assignmentsError) throw new Error('配信に使われているかを確認できなかったため、削除しませんでした');
   if (assignments && assignments.length > 0) {
     throw new Error('配信に使われているため削除できません。先に配信を削除してください。');
   }
 
-  const { data: referencingItems } = await supabase
+  const { data: referencingItems, error: refError } = await supabase
     .from('deck_items')
     .select('parent_deck_id, problem_decks:parent_deck_id (title)')
     .eq('child_deck_id', id);
+  if (refError) throw new Error('他のデッキから使われているかを確認できなかったため、削除しませんでした');
 
   if (referencingItems && referencingItems.length > 0) {
     const titles = referencingItems.map(r => (r.problem_decks as unknown as { title: string } | null)?.title || '?').join('、');

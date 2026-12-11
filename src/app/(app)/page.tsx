@@ -8,7 +8,7 @@ import PomodoroSimpleStats from "./components/PomodoroSimpleStats";
 import ScoreLineChart from "./components/ScoreLineChart";
 import { loadKyotsuProgress } from "@/lib/kyotsuLoader";
 import { KYOTSU_MATH_DATE } from "@/lib/kyotsu";
-import { startOfJstDayISO } from "@/lib/formatDate";
+import { daysBetween, jstDateStr } from "@/lib/formatDate";
 import WeeklyReportCard from "./components/WeeklyReportCard";
 import { WEEKLY_REPORT_COLUMNS, type WeeklyReportRow } from "@/lib/weeklyReport/types";
 
@@ -43,7 +43,7 @@ export default async function DashboardPage() {
   }
 
   // 共通テスト類題の得点推移と、目標日(未設定・過去なら共通テストの数学の日)までの予測
-  const todayJst = new Date(new Date(startOfJstDayISO()).getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const todayJst = jstDateStr();
   const kyotsu = await loadKyotsuProgress(supabase, user.id, profile?.target_date ?? null, todayJst);
   const kyotsuTargetLabel = kyotsu.targetDate === profile?.target_date ? (profile?.target_title || '目標日') : kyotsu.targetDate === KYOTSU_MATH_DATE ? '共通テスト' : '目標日';
 
@@ -71,7 +71,7 @@ export default async function DashboardPage() {
                 <>
                   <span className="text-[10px] block text-white/80 font-bold">{profile.target_title || '目標日まで'}</span>
                   <span className="text-3xl font-black font-title">
-                    {Math.max(0, Math.ceil((new Date(profile.target_date).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} 日
+                    {Math.max(0, daysBetween(todayJst, profile.target_date))} 日
                   </span>
                 </>
               ) : (

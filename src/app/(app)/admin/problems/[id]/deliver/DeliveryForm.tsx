@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createAssignment, updateAssignment, type TargetType, type DeliveryMode, type GradingMode } from './actions';
 import type { StudentChoice } from './choices';
+import { jstDatetimeLocalToISO } from '@/lib/formatDate';
 
 export interface ExistingAssignment {
   id: string;
@@ -11,7 +12,7 @@ export interface ExistingAssignment {
   targetStudentIds: string[];
   targetOrganizationIds: string[];
   deliveryMode: DeliveryMode;
-  dueAt: string | null; // datetime-local用のローカル文字列("YYYY-MM-DDTHH:mm")
+  dueAt: string | null; // datetime-local用の日本時間の文字列("YYYY-MM-DDTHH:mm")
   gradingMode: GradingMode;
 }
 
@@ -68,7 +69,7 @@ export default function DeliveryForm({
               targetStudentIds: [...selectedStudents],
               targetOrganizationIds: [...selectedOrgs],
               deliveryMode,
-              dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+              dueAt: dueAt ? jstDatetimeLocalToISO(dueAt) : null,
               gradingMode,
             })
           : await createAssignment({
@@ -78,7 +79,7 @@ export default function DeliveryForm({
               targetStudentIds: [...selectedStudents],
               targetOrganizationIds: [...selectedOrgs],
               deliveryMode,
-              dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+              dueAt: dueAt ? jstDatetimeLocalToISO(dueAt) : null,
               gradingMode,
             });
         if (result.ok) {
