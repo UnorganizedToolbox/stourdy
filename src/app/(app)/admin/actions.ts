@@ -614,6 +614,7 @@ export async function generateWeeklyReportNow(target: { studentId?: string; orga
     organizationId: target.organizationId,
     force: true,
     deadlineMs: Date.now() + 50_000,
+    hardDeadlineMs: Date.now() + 55_000,
   });
   if (target.studentId) revalidatePath(`/admin/student/${target.studentId}`);
   revalidatePath('/admin/organizations');

@@ -291,15 +291,19 @@ export interface ReportBody {
   advice: { text: string; evidence: string[] }[];
 }
 
-// LLM が使えないときの文章。所見と助言をそのまま並べる。
-export function ruleBasedBody(summary: WeeklySummary): ReportBody {
+// 見出し。LLM を使うときも、使わないときも規則で決める。
+export function ruleBasedHeadline(summary: WeeklySummary): string {
   const good = summary.findings.filter(f => f.kind === 'good');
   const concern = summary.findings.filter(f => f.kind === 'concern');
-  const headline = summary.study.sessions === 0
+  return summary.study.sessions === 0
     ? 'この週は学習の記録がありませんでした'
     : good.length >= concern.length ? 'この週の学習のまとめ: よく続けられています' : 'この週の学習のまとめ: 見直したい点があります';
+}
+
+// LLM が使えないときの文章。所見と助言をそのまま並べる。
+export function ruleBasedBody(summary: WeeklySummary): ReportBody {
   return {
-    headline,
+    headline: ruleBasedHeadline(summary),
     paragraphs: summary.findings.map(f => ({ text: f.text, evidence: [f.key] })),
     advice: summary.advice.map(a => ({ text: a.text, evidence: [a.key] })),
   };

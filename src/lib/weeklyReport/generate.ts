@@ -31,10 +31,12 @@ export interface GenerateOptions {
   weekStart: string; // 対象の週の月曜(JST)
   studentIds?: string[];
   organizationId?: string;
-  // true: 固定された団体の生徒も作り直し、入力が同じでも作り直す(管理者の手動実行)
+  // true: 固定された団体の生徒も、この週の分析がすでにある生徒も作り直す(管理者の手動実行)
   force?: boolean;
   // この時刻(ms)を過ぎたら新しい生徒に取りかからない
   deadlineMs?: number;
+  // この時刻(ms)までに LLM の呼び出しを終える(実行時間の上限より前)。過ぎそうなら保存せずに次の実行へ回す
+  hardDeadlineMs?: number;
 }
 
 export interface GenerateResult {
@@ -43,7 +45,43 @@ export interface GenerateResult {
   ruleBased: number;
   skipped: number;
   failed: number;
+  // 時間切れ・一時的なエラーで、この実行では作らなかった生徒の数(次の実行で作る)
   remaining: number;
+}
+
+const PAGE = 1000;
+const IN_CHUNK = 200;
+
+// Supabase は1回の応答の行数に上限がある(既定 1000)。空のページが返るまで取り続ける。
+export async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, what: string): Promise<T[]> {
+  const out: T[] = [];
+  // 次の開始位置は、実際に返ってきた行数だけ進める(サーバーの上限が PAGE より小さくても飛ばさない)
+  for (;;) {
+    const from = out.length;
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw new Error(`${what}の取得に失敗しました: ${error.message}`);
+    if (!data || data.length === 0) break;
+    out.push(...data);
+  }
+  return out;
+}
+
+// 分析がある生徒と、その作成日時(複数あれば最新)。長い id の一覧を .in() に渡すと URL が長くなりすぎるので、分けて問い合わせる。
+async function reportTimes(admin: SupabaseClient, studentIds: string[], weekStart?: string): Promise<Map<string, string>> {
+  const latest = new Map<string, string>();
+  for (let i = 0; i < studentIds.length; i += IN_CHUNK) {
+    const chunk = studentIds.slice(i, i + IN_CHUNK);
+    const rows = await fetchAll<{ student_id: string; created_at: string }>((from, to) => {
+      let q = admin.from('weekly_reports').select('student_id, created_at').in('student_id', chunk);
+      if (weekStart) q = q.eq('week_start', weekStart);
+      return q.order('student_id').order('week_start').range(from, to);
+    }, '分析');
+    for (const r of rows) {
+      const cur = latest.get(r.student_id);
+      if (!cur || r.created_at > cur) latest.set(r.student_id, r.created_at);
+    }
+  }
+  return latest;
 }
 
 export async function generateWeeklyReports(admin: SupabaseClient, opts: GenerateOptions): Promise<GenerateResult> {
@@ -53,31 +91,36 @@ export async function generateWeeklyReports(admin: SupabaseClient, opts: Generat
   const prevWeekStartISO = jstMidnightISO(addDays(opts.weekStart, -7));
   const weekStartMs = Date.parse(weekStartISO);
 
-  let query = admin
-    .from('profiles')
-    .select('id, organization_id, created_at, goal_accuracy, goal_weekly_minutes, target_title, target_date')
-    .eq('role', 'student')
-    .eq('status', 'active')
-    .eq('ai_report_enabled', true);
-  if (opts.studentIds) query = query.in('id', opts.studentIds);
-  if (opts.organizationId) query = query.eq('organization_id', opts.organizationId);
-  const { data: studentRows, error: studentError } = await query;
-  if (studentError) throw new Error(`生徒の取得に失敗しました: ${studentError.message}`);
+  // 生徒は id の順に全員を取る(上限で後ろの生徒が漏れないように)
+  let students = await fetchAll<StudentRow>((from, to) => {
+    let q = admin
+      .from('profiles')
+      .select('id, organization_id, created_at, goal_accuracy, goal_weekly_minutes, target_title, target_date')
+      .eq('role', 'student')
+      .eq('status', 'active')
+      .eq('ai_report_enabled', true);
+    if (opts.studentIds) q = q.in('id', opts.studentIds);
+    if (opts.organizationId) q = q.eq('organization_id', opts.organizationId);
+    return q.order('id').range(from, to);
+  }, '生徒');
 
-  // 固定(ai_report_frozen)された団体の生徒は、分析が1件でもあれば作り直さない(テスト用の団体で、
-  // 一度作った分析を見本として固定するため)。まだ1件もない生徒は作る。
-  let students = (studentRows || []) as StudentRow[];
+  const thisWeek = await reportTimes(admin, students.map(s => s.id), opts.weekStart);
   if (!opts.force) {
-    const { data: frozen } = await admin.from('organizations').select('id').eq('ai_report_frozen', true);
+    // この週の分析がすでにある生徒は作らない。途中で時間切れになった実行の続きを、次の実行が未処理の生徒から進められる。
+    // 固定(ai_report_frozen)された団体の生徒は、分析が1件でもあれば作り直さない(テスト用の団体で、
+    // 一度作った分析を見本として固定するため)。まだ1件もない生徒は作る。
+    const { data: frozen, error: frozenError } = await admin.from('organizations').select('id').eq('ai_report_frozen', true);
+    if (frozenError) throw new Error(`団体の取得に失敗しました: ${frozenError.message}`);
     const frozenIds = new Set((frozen || []).map(o => o.id as string));
     const frozenStudents = students.filter(s => s.organization_id && frozenIds.has(s.organization_id)).map(s => s.id);
-    if (frozenStudents.length > 0) {
-      const { data: haveReports } = await admin.from('weekly_reports').select('student_id').in('student_id', frozenStudents);
-      const done = new Set((haveReports || []).map(r => r.student_id as string));
-      const before = students.length;
-      students = students.filter(s => !done.has(s.id));
-      result.skipped += before - students.length;
-    }
+    const doneFrozen = frozenStudents.length > 0 ? await reportTimes(admin, frozenStudents) : new Map<string, string>();
+    const before = students.length;
+    students = students.filter(s => !thisWeek.has(s.id) && !doneFrozen.has(s.id));
+    result.skipped += before - students.length;
+  } else {
+    // 作り直しは、この週の分析がない生徒、古い分析の生徒の順に進める。時間切れでもう一度実行したとき、
+    // 作り直したばかりの生徒は後ろに回り、続きから進む。
+    students.sort((a, b) => (thisWeek.get(a.id) ?? '').localeCompare(thisWeek.get(b.id) ?? ''));
   }
 
   // この週に締切があった課題(全員分をまとめて取り、生徒ごとに対象かどうかを判定する)
@@ -96,8 +139,11 @@ export async function generateWeeklyReports(admin: SupabaseClient, opts: Generat
     }
     try {
       const outcome = await generateOne(admin, student, { ...opts, weekStartISO, weekEndISO, prevWeekStartISO, weekStartMs, dueAssignments });
-      if (outcome === 'skipped') result.skipped++;
-      else {
+      if (outcome === 'deferred') {
+        // 時間切れ・一時的なエラー。保存せず、ここから後ろは次の実行に回す
+        result.remaining = students.length - index;
+        break;
+      } else {
         result.generated++;
         if (outcome === 'llm') result.llm++;
         else result.ruleBased++;
@@ -120,7 +166,7 @@ async function generateOne(
     weekStartMs: number;
     dueAssignments: (AssignmentTargetInfo & { id: string })[];
   },
-): Promise<'llm' | 'rule' | 'skipped'> {
+): Promise<'llm' | 'rule' | 'deferred'> {
   const weekEndDate = addDays(ctx.weekStart, 7);
   const due = ctx.dueAssignments.filter(a => assignmentTargetsStudent(a, student));
 
@@ -198,28 +244,19 @@ async function generateOne(
   const summary = buildWeeklySummary(inputs);
   const inputHash = createHash('sha256').update(JSON.stringify(summary)).digest('hex');
 
-  if (!ctx.force) {
-    const { data: existing } = await admin
-      .from('weekly_reports')
-      .select('input_hash')
-      .eq('student_id', student.id)
-      .eq('week_start', ctx.weekStart)
-      .maybeSingle();
-    if (existing?.input_hash === inputHash) return 'skipped';
-  }
-
-  const llm = await writeReportWithLlm(summary);
+  const llm = await writeReportWithLlm(summary, { deadlineMs: ctx.hardDeadlineMs });
+  if (llm.status === 'deferred') return 'deferred';
   const row = {
     student_id: student.id,
     week_start: ctx.weekStart,
     summary,
-    body: llm?.body ?? ruleBasedBody(summary),
-    model: llm?.model ?? 'rule-based',
+    body: llm.status === 'ok' ? llm.body : ruleBasedBody(summary),
+    model: llm.status === 'ok' ? llm.model : 'rule-based',
     input_hash: inputHash,
-    usage: llm?.usage ?? null,
+    usage: llm.status === 'ok' ? llm.usage : null,
     created_at: new Date().toISOString(),
   };
   const { error } = await admin.from('weekly_reports').upsert(row, { onConflict: 'student_id,week_start' });
   if (error) throw new Error(`保存に失敗しました: ${error.message}`);
-  return llm ? 'llm' : 'rule';
+  return llm.status === 'ok' ? 'llm' : 'rule';
 }

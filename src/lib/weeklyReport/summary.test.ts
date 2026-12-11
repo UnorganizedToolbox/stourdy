@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildWeeklySummary, ruleBasedBody, previousWeekStart, jstMidnightISO, type WeeklyInputs } from './summary';
-import { validateReportBody } from './validate';
+import { validateRewrite, assembleBody, type Rewrite } from './validate';
 
 // 2026-11-30(月)〜12-06(日)の週
 const WEEK = '2026-11-30';
@@ -112,42 +112,73 @@ describe('buildWeeklySummary', () => {
   });
 });
 
-describe('ruleBasedBody / validateReportBody', () => {
+describe('validateRewrite / assembleBody', () => {
+  // 学習30分(目標120分に足りない)、前の週100分から減少、締切の課題を1件出していない、目標日あり
   const summary = buildWeeklySummary(base({
     thisWeekWork: [work('2026-12-01', 30)],
+    prevWeekWork: [work('2026-11-24', 50), work('2026-11-25', 50)],
+    dueThisWeek: 2, missedThisWeek: 1,
     goals: { accuracy: null, weeklyMinutes: 120, targetTitle: '共通テスト(数学)', targetDate: '2027-01-17' },
   }));
-
-  it('accepts the rule-based body', () => {
-    expect(validateReportBody(ruleBasedBody(summary), summary)).toEqual([]);
+  // 元の文をそのまま使った言い換え(必ず通るはずのもの)
+  const identity = (): Rewrite => ({
+    items: [...summary.findings, ...summary.advice].map(x => ({ key: x.key, text: x.text })),
+  });
+  const replace = (key: string, text: string): Rewrite => ({
+    items: identity().items.map(i => (i.key === key ? { key, text } : i)),
   });
 
-  it('rejects unknown evidence keys, invented numbers and banned phrases', () => {
-    const errors = validateReportBody({
-      headline: '必ず伸びます',
-      paragraphs: [{ text: 'この週は合計45分でした。', evidence: ['made_up'] }],
-      advice: [{ text: '頑張りましょう', evidence: ['add_sessions'] }],
-    }, summary);
-    expect(errors.some(e => e.includes('必ず'))).toBe(true);
+  it('has the findings this test relies on', () => {
+    const keys = summary.findings.map(f => f.key);
+    expect(keys).toEqual(expect.arrayContaining(['study_down', 'goal_minutes_gap', 'missed_deadline', 'target_days']));
+  });
+
+  it('accepts the original sentences and a faithful paraphrase', () => {
+    expect(validateRewrite(identity(), summary)).toEqual([]);
+    expect(validateRewrite(replace('study_down', '学習時間は前の週の100分から70分減っています。'), summary)).toEqual([]);
+  });
+
+  it('rejects a rewrite that drops a concern', () => {
+    const r: Rewrite = { items: identity().items.filter(i => i.key !== 'missed_deadline') };
+    expect(validateRewrite(r, summary)).toContain('missed_deadline: 言い換えがありません');
+  });
+
+  it('rejects unknown and duplicated keys', () => {
+    const r = identity();
+    r.items.push({ key: 'made_up', text: '新しい話題です。' }, { key: 'study_total', text: 'もう一度言います。' });
+    const errors = validateRewrite(r, summary);
     expect(errors.some(e => e.includes('made_up'))).toBe(true);
-    expect(errors.some(e => e.includes('45'))).toBe(true);
+    expect(errors).toContain('study_total: 2回以上出ています');
   });
 
-  it('allows numbers that appear in the summary, including dates', () => {
-    const errors = validateReportBody({
-      headline: '目標まであと90分',
-      paragraphs: [{ text: '合計30分でした。共通テスト(数学)まで、2026年12月7日からあと41日です。', evidence: ['study_total', 'target_days'] }],
-      advice: [{ text: '1回25分をあと4回増やしましょう。', evidence: ['add_sessions'] }],
-    }, summary);
-    expect(errors).toEqual([]);
+  it('rejects numbers that are not in the sentence being rewritten, including small and full-width ones', () => {
+    // 30 は集計にある数だが、締切の文の数ではない
+    expect(validateRewrite(replace('missed_deadline', '課題30件のうち1件が未提出でした。'), summary).some(e => e.includes('元の文にない数 30'))).toBe(true);
+    expect(validateRewrite(replace('missed_deadline', '課題2件のうち3件が未提出でした。'), summary).some(e => e.includes('元の文にない数 3'))).toBe(true);
+    expect(validateRewrite(replace('missed_deadline', '課題２件のうち３件が未提出でした。'), summary).some(e => e.includes('元の文にない数 3'))).toBe(true);
   });
 
-  it('requires advice to come from the summary advice', () => {
-    const errors = validateReportBody({
-      headline: 'まとめ',
-      paragraphs: [{ text: '合計30分でした。', evidence: ['study_total'] }],
-      advice: [{ text: '早く寝ましょう。', evidence: ['study_total'] }],
-    }, summary);
-    expect(errors).toContain('advice が集計の助言のどれにも基づいていません');
+  it('rejects numbers written in kanji', () => {
+    expect(validateRewrite(replace('missed_deadline', '課題2件のうち三件が未提出でした。'), summary).some(e => e.includes('算用数字'))).toBe(true);
+  });
+
+  it('rejects a rewrite that reverses the direction, even with the right key', () => {
+    expect(validateRewrite(replace('study_down', '前の週(100分)より70分増えました。'), summary).some(e => e.includes('向きが逆'))).toBe(true);
+    expect(validateRewrite(replace('goal_minutes_gap', '週の自習時間の目標(120分)を達成しました。'), summary).some(e => e.includes('向きが逆'))).toBe(true);
+    expect(validateRewrite(replace('missed_deadline', '締切があった課題2件は、すべて提出できました。'), summary).some(e => e.includes('向きが逆'))).toBe(true);
+  });
+
+  it('rejects banned phrases and rewrites that grow far beyond the original', () => {
+    expect(validateRewrite(replace('target_days', '共通テスト(数学)まであと41日です。必ず間に合います。'), summary).some(e => e.includes('必ず'))).toBe(true);
+    const long = '共通テスト(数学)まであと41日です。' + 'ここからは計画的に学習を進めていきましょう。'.repeat(3);
+    expect(validateRewrite(replace('target_days', long), summary).some(e => e.includes('文字を超えています'))).toBe(true);
+  });
+
+  it('assembles the body in summary order with a rule-based headline', () => {
+    const body = assembleBody(replace('study_down', '前の週より70分減りました。'), summary);
+    expect(body.headline).toBe(ruleBasedBody(summary).headline);
+    expect(body.paragraphs.map(p => p.evidence[0])).toEqual(summary.findings.map(f => f.key));
+    expect(body.advice.map(a => a.evidence[0])).toEqual(summary.advice.map(a => a.key));
+    expect(body.paragraphs.find(p => p.evidence[0] === 'study_down')?.text).toBe('前の週より70分減りました。');
   });
 });
