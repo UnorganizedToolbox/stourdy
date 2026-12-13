@@ -274,8 +274,9 @@ export default function ProblemTemplateForm({
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">最小値・最大値には数式(他の変数を含む式)や <code>inf</code> / <code>-inf</code> を指定できます。変数名は英字のみ。</p>
 
               <div className="space-y-2">
+                {/* スマホでは2行に折り返す(1行目: 変数名・種類・削除、2行目: 最小値・最大値) */}
                 {variables.map((v, idx) => (
-                  <div key={idx} className="grid grid-cols-[3rem_4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
+                  <div key={idx} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[3rem_4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
                     <input
                       value={v.name}
                       onChange={e => updateVariable(idx, 'name', e.target.value)}
@@ -295,13 +296,13 @@ export default function ProblemTemplateForm({
                       value={v.min}
                       onChange={e => updateVariable(idx, 'min', e.target.value)}
                       placeholder="最小値"
-                      className="w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none font-mono"
+                      className="order-last sm:order-none w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none font-mono"
                     />
                     <input
                       value={v.max}
                       onChange={e => updateVariable(idx, 'max', e.target.value)}
                       placeholder="最大値"
-                      className="w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none font-mono"
+                      className="order-last sm:order-none w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none font-mono"
                     />
                     <button onClick={() => removeVariable(idx)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors shrink-0">
                       <Trash2 className="w-4 h-4" />
