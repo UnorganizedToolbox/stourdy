@@ -173,9 +173,17 @@ body.theme-cafe .calendar-cell-card {
 @theme {
   --color-brand-50: #eff6ff;
   --color-brand-100: #dbeafe;
+  /* 200・300・400・800・900・950 が抜けていて、dark:bg-brand-900/20・dark:text-brand-400 など(157か所)が効いていなかった。
+     既存の段と同じ Tailwind の blue の値で埋める */
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
   --color-brand-500: #3b82f6;
   --color-brand-600: #2563eb;
   --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+  --color-brand-950: #172554;
   --color-darkbg-primary: #0f172a;
   --color-darkbg-secondary: #1e293b;
   --color-darkbg-accent: #334155;

@@ -62,7 +62,7 @@ export default function StudentListClient({ students, viewerRole }: { students: 
 
   return (
     <>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div className="flex items-center gap-2">
           <h3 className="font-bold text-lg text-slate-800 dark:text-white">生徒一覧</h3>
           {students.some(s => s.status === 'pending') && (

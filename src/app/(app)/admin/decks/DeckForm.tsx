@@ -195,12 +195,13 @@ export default function DeckForm({
             const selected = allOptions.find(o => o.id === item.childId);
             const rowScope = isOfficialDeck ? 'official' : (rowScopes[idx] ?? (selected?.official ? 'official' : 'org'));
             const options = allOptions.filter(o => o.official === (rowScope === 'official'));
+            // スマホの幅では5列が入らないので折り返す(1行目: 種類・団体/オフィシャル、2行目: 選択、3行目: 出題数・削除)
             return (
-              <div key={idx} className={`grid ${isOfficialDeck ? 'grid-cols-[6rem_minmax(0,1fr)_5rem_auto]' : 'grid-cols-[6rem_auto_minmax(0,1fr)_5rem_auto]'} gap-2 items-center`}>
+              <div key={idx} className={`flex flex-wrap sm:grid ${isOfficialDeck ? 'sm:grid-cols-[6rem_minmax(0,1fr)_5rem_auto]' : 'sm:grid-cols-[6rem_auto_minmax(0,1fr)_5rem_auto]'} gap-2 items-center`}>
                 <select
                   value={item.childKind}
                   onChange={e => updateItem(idx, 'childKind', e.target.value)}
-                  className="w-full min-w-0 px-1 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
+                  className="w-24 sm:w-full min-w-0 px-1 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
                 >
                   <option value="template">問題</option>
                   <option value="deck">サブデッキ</option>
@@ -226,7 +227,7 @@ export default function DeckForm({
                 <select
                   value={item.childId}
                   onChange={e => updateItem(idx, 'childId', e.target.value)}
-                  className="w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
+                  className="basis-full sm:basis-auto w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
                 >
                   <option value="">選択してください</option>
                   {options.map(o => (
@@ -238,7 +239,7 @@ export default function DeckForm({
                   min={1}
                   value={item.weight}
                   onChange={e => updateItem(idx, 'weight', e.target.value)}
-                  className="w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
+                  className="w-20 sm:w-full min-w-0 px-2 py-1.5 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 outline-none"
                   title="出題数(確定した問題数)"
                 />
                 <button onClick={() => removeItem(idx)} className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors shrink-0">

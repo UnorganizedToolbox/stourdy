@@ -30,8 +30,8 @@ export default async function AdminDashboard() {
 
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[1400px] mx-auto w-full px-6 pt-2 pb-6">
-      <div className="flex justify-between items-end mb-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between sm:items-end mb-4">
+        <div className="flex flex-wrap items-center gap-3">
           <SystemConfigToggle />
           {profile?.role === 'admin' && (
             <Link

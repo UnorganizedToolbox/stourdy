@@ -30,7 +30,7 @@ export default async function DecksPage(props: { searchParams: Promise<{ tab?: s
 
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[900px] mx-auto w-full px-6 pt-2 pb-6">
-      <div className="flex items-center justify-between gap-4 mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-2">
         <div className="flex items-center gap-4">
           <Link href="/admin/problems" className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-brand-600 hover:border-brand-300 transition-all shadow-sm">
             <ArrowLeft className="w-5 h-5" />
