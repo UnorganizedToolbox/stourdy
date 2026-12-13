@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 type MobileNavContextValue = {
   // モバイル(md未満)のオーバーレイ式ドロワーの開閉
@@ -33,6 +33,11 @@ export function MobileNavProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // toggle・close は描画ごとに作り直さない。Sidebar は「close が変わったら閉じる」effect を持つので、
+  // 毎回新しい関数を渡すと、メニューを開いた直後の再描画で close() が呼ばれて閉じてしまっていた。
+  const toggle = useCallback(() => setIsOpen(v => !v), []);
+  const close = useCallback(() => setIsOpen(false), []);
+
   const togglePinned = () => {
     setPinnedState(v => {
       const next = !v;
@@ -54,8 +59,8 @@ export function MobileNavProvider({ children }: { children: ReactNode }) {
     <MobileNavContext.Provider
       value={{
         isOpen,
-        toggle: () => setIsOpen(v => !v),
-        close: () => setIsOpen(false),
+        toggle,
+        close,
         pinned,
         togglePinned,
         hovering,

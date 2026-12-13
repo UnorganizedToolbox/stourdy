@@ -162,9 +162,10 @@ export default async function TimelinePage({ searchParams }: { searchParams: Pro
         </div>
       )}
 
-      <div className="flex-1 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl border border-white/40 dark:border-slate-700/50 rounded-3xl shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] dark:shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] flex flex-col overflow-hidden relative h-[calc(100vh-14rem)] min-h-[600px] mb-4">
+      <div className="flex-1 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl border border-white/40 dark:border-slate-700/50 rounded-3xl shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] dark:shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] flex flex-col overflow-x-auto overflow-y-hidden md:overflow-hidden relative h-[calc(100dvh-14rem)] min-h-[600px] mb-4">
 
-        <div className="flex flex-col select-none relative h-full">
+        {/* スマホの幅では7日分が1日30px前後に潰れるので、最低640pxで描いて横にスクロールさせる */}
+        <div className="flex flex-col select-none relative h-full min-w-[640px] md:min-w-0">
 
           {/* Dates Header */}
           <div className="flex border-b border-slate-200/50 dark:border-slate-700/50 bg-slate-50/30 dark:bg-slate-800/30 pt-4 pb-2 shrink-0 z-10 relative shadow-sm">

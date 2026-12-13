@@ -62,7 +62,7 @@ export default async function ProgressPage() {
 
       <WeeklyReportCard report={latestReport} enabled={aiReportEnabled} />
 
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 h-[calc(100vh-12rem)] min-h-[520px] mb-4">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 md:h-[calc(100vh-12rem)] md:min-h-[520px] mb-4">
         
         {/* Progress Chart */}
         <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm flex flex-col">

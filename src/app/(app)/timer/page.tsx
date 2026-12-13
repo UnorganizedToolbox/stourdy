@@ -57,7 +57,7 @@ export default async function TimerPage() {
 
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[1400px] mx-auto w-full px-6 pt-2 pb-6">
-      <div className="flex-1 grid grid-cols-12 gap-6 h-[calc(100vh-10rem)] min-h-[600px]">
+      <div className="flex-1 grid grid-cols-12 gap-6 lg:h-[calc(100vh-10rem)] lg:min-h-[600px]">
         {/* Left Column (Timer & Current task) */}
         <div className="col-span-12 lg:col-span-7 flex flex-col gap-6">
           <PomodoroTimer gradeLevel={profile?.grade_level ?? null} experimentEnabled={experimentEnabled} />

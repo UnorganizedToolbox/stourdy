@@ -55,10 +55,10 @@ export default async function DashboardPage() {
       
 
       {/* Height responsive grid */}
-      <div className="flex-1 grid grid-cols-12 gap-6 items-stretch h-[calc(100vh-12rem)] min-h-[620px] mb-4">
+      <div className="flex-1 grid grid-cols-12 gap-6 items-stretch lg:h-[calc(100vh-12rem)] lg:min-h-[620px] mb-4">
         
         {/* Left Column (8-cols wide) */}
-        <div className="col-span-12 lg:col-span-8 flex flex-col gap-6 justify-between h-full">
+        <div className="col-span-12 lg:col-span-8 flex flex-col gap-6 justify-between lg:h-full">
           {/* Countdown */}
           <div className="bg-gradient-to-r from-indigo-600 to-brand-500 text-white rounded-2xl p-6 shadow-md flex justify-between items-center shrink-0">
             <div>
@@ -84,7 +84,7 @@ export default async function DashboardPage() {
           </div>
 
           {/* Big Chart: 共通テスト類題の得点推移と予測 */}
-          <div className="card-glass flex-1 bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col h-[52%] min-h-[300px] overflow-y-auto">
+          <div className="card-glass flex-1 bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col lg:h-[52%] min-h-[300px] overflow-y-auto">
             <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
               <h4 className="font-bold font-title text-contrast text-sm">共通テスト類題の得点推移と予測</h4>
               {kyotsu.predictedAtTarget !== null && (
@@ -146,7 +146,7 @@ export default async function DashboardPage() {
         </div>
 
         {/* Right Column (4-cols wide) */}
-        <div className="col-span-12 lg:col-span-4 flex flex-col gap-6 justify-between h-full">
+        <div className="col-span-12 lg:col-span-4 flex flex-col gap-6 justify-between lg:h-full">
           {/* Diagnostic Stats */}
           <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm shrink-0">
             <h4 className="font-bold font-title mb-4 text-contrast text-sm">最新の診断結果</h4>

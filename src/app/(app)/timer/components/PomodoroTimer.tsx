@@ -639,7 +639,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
   // 外枠のサイズ・配色は本来の画面と揃え、レイアウトのガタつきだけは避ける。
   if (!isHydrated) {
     return (
-      <div className="card-glass border rounded-3xl p-10 flex flex-col items-center justify-center shadow-lg relative overflow-hidden flex-1 min-h-[400px] bg-white dark:bg-darkbg-secondary border-slate-200 dark:border-slate-800">
+      <div className="card-glass border rounded-3xl p-5 sm:p-10 flex flex-col items-center justify-center shadow-lg relative overflow-hidden flex-1 min-h-[400px] bg-white dark:bg-darkbg-secondary border-slate-200 dark:border-slate-800">
         <div className="w-64 h-64 rounded-full border-8 border-slate-100 dark:border-slate-800 flex items-center justify-center">
           <span className="text-sm font-bold text-slate-300 dark:text-slate-700 animate-pulse">読み込み中…</span>
         </div>
@@ -652,7 +652,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
       <audio ref={bgmAudioElRef} playsInline className="hidden" />
       <audio ref={alarmAudioElRef} playsInline className="hidden" />
       <div className={cn(
-        "card-glass border rounded-3xl p-10 flex flex-col items-center justify-center shadow-lg relative overflow-hidden flex-1 min-h-[400px] transition-colors duration-1000",
+        "card-glass border rounded-3xl p-5 sm:p-10 flex flex-col items-center justify-center shadow-lg relative overflow-hidden flex-1 min-h-[400px] transition-colors duration-1000",
         isWork
           ? "bg-white dark:bg-darkbg-secondary border-slate-200 dark:border-slate-800"
           : "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50"

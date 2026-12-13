@@ -21,15 +21,16 @@ export default function MobileSidebarDrawer({ role, level, exp, gamificationDisa
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/40 z-30 md:hidden"
+          className="fixed inset-x-0 top-16 bottom-0 bg-black/40 z-30 md:hidden"
           onClick={close}
           aria-hidden="true"
         />
       )}
 
-      {/* モバイル: オーバーレイ式ドロワー(常にフル表示) */}
+      {/* モバイル: オーバーレイ式ドロワー(常にフル表示)。ヘッダー(z-20)はこの領域(z-10)より上に重なるので、
+          ヘッダーの下(top-16)から出す。上から出すと先頭の項目がヘッダーに隠れる。 */}
       <aside
-        className={`fixed md:hidden inset-y-0 left-0 z-40 w-64 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 bg-white dark:bg-darkbg-primary shadow-2xl transition-transform duration-200 ease-out ${
+        className={`mobile-drawer fixed md:hidden top-16 bottom-0 left-0 z-40 w-64 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 bg-white dark:bg-darkbg-primary shadow-2xl transition-transform duration-200 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

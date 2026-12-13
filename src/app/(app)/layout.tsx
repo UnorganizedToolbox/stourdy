@@ -78,7 +78,7 @@ export default async function AppLayout({
       <div className="flex flex-1 overflow-hidden relative z-10">
         <MobileSidebarDrawer role={role} level={level} exp={exp} gamificationDisabled={effectiveRules.disable_gamification} />
 
-        <main className="flex-1 overflow-y-auto px-4 sm:px-8 md:px-20 py-4 h-[calc(100vh-4rem)] flex flex-col pb-16" id="main-content-scroll">
+        <main className="flex-1 overflow-y-auto px-1 sm:px-8 md:px-20 py-4 h-[calc(100dvh-4rem)] flex flex-col pb-16" id="main-content-scroll">
           {children}
 
           <SiteFooter showPolicyLinks />

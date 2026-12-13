@@ -55,6 +55,15 @@ body.theme-glass header, body.theme-glass aside, body.theme-glass .card-glass {
   color: #f8fafc !important;
 }
 }
+/* スマホのメニュー(ドロワー)はページの上に重なるので、透けると文字が読めない。不透明に近づける */
+body.theme-glass aside.mobile-drawer {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+@media (prefers-color-scheme: dark) {
+  body.theme-glass aside.mobile-drawer {
+    background-color: rgba(15, 23, 42, 0.92) !important;
+  }
+}
 body.theme-glass .calendar-cell-card {
   background-color: #4f46e5 !important;
   color: #ffffff !important;
