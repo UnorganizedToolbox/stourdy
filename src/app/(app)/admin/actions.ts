@@ -29,6 +29,7 @@ async function verifyAdminOrTeacher() {
 
   return {
     supabase,
+    userId: user.id,
     callerRole: profile.role as 'admin' | 'teacher',
     callerOrgId: profile.organization_id as string | null,
   };
@@ -321,6 +322,25 @@ export async function deleteOrganization(organizationId: string) {
   revalidatePath('/admin/organizations');
 }
 
+// 質問の受付を全体で許可/停止する(管理者のみ)。団体・生徒ごとの停止は一括管理・個別管理のルールで行う。
+export async function setQuestionsEnabled(enabled: boolean) {
+  const supabase = await verifyAdmin();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  const { error } = await supabase.from('system_settings').upsert({
+    key: 'questions_enabled',
+    value: enabled,
+    updated_at: new Date().toISOString(),
+    updated_by: user?.id ?? null,
+  });
+  if (error) {
+    console.error('Failed to update questions_enabled', error);
+    throw new Error('質問受付の切り替えに失敗しました');
+  }
+
+  revalidatePath('/admin');
+}
+
 export async function setStudentNickname(studentId: string, name: string, locked: boolean) {
   const supabase = await verifyAdmin();
 
@@ -360,7 +380,7 @@ export async function addAdminReply(formData: FormData) {
   const text = (formData.get('text') as string) || '';
   const image = formData.get('image') as File | null;
 
-  const { supabase } = await verifyAdminOrTeacher();
+  const { supabase, userId } = await verifyAdminOrTeacher();
 
   const trimmed = text.trim();
   if (!trimmed && !(image && image.size > 0)) throw new Error('返信内容を入力してください');
@@ -379,7 +399,8 @@ export async function addAdminReply(formData: FormData) {
   let image_url: string | null = null;
   if (image && image.size > 0) {
     const fileExt = image.name.split('.').pop();
-    const filePath = `replies/${questionId}-${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
+    // 置き場所の RLS は replies/<本人の id>-… だけを許す(20261213120000)
+    const filePath = `replies/${userId}-${questionId}-${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
 
     const { error: uploadError } = await supabase.storage.from('qa_images').upload(filePath, image);
     if (uploadError) {
@@ -495,12 +516,13 @@ export async function setOrganizationRules(organizationId: string | undefined, r
 export async function setStudentRuleOverrides(studentId: string, overrides: RuleMap) {
   const { supabase, callerRole, callerOrgId } = await verifyAdminOrTeacher();
 
-  const { data: target } = await supabase.from('profiles').select('organization_id').eq('id', studentId).single();
+  const { data: target } = await supabase.from('profiles').select('organization_id, role').eq('id', studentId).single();
   if (!target) throw new Error('対象が見つかりません');
+  if (target.role !== 'student') throw new Error('個別ルールは生徒にだけ設定できます');
 
   if (callerRole === 'teacher') {
     if (!callerOrgId || target.organization_id !== callerOrgId) {
-      throw new Error('自分の団体に所属するユーザーのみ設定できます');
+      throw new Error('自分の団体に所属する生徒のみ設定できます');
     }
   }
 

@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from "@/utils/supabase/server";
+import { loadQuestionsEnabled } from "@/lib/systemSettings";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { evaluateAchievements } from "@/lib/gamification/engine";
@@ -82,20 +83,11 @@ export async function getMyQuestions() {
 export async function askQuestion(formData: FormData) {
   const supabase = await createClient();
 
-  // Check if questions are disabled by admin
-  const { data: configLogs, error: configError } = await supabase
-    .from('student_activity_logs')
-    .select('metadata')
-    .eq('activity_type', 'SYSTEM_CONFIG')
-    .order('created_at', { ascending: false })
-    .limit(1);
-  if (configError) throw new Error('質問の受付状況を確認できませんでした。時間をおいてもう一度お試しください。');
-
-  if (configLogs && configLogs.length > 0 && configLogs[0].metadata) {
-    const meta = configLogs[0].metadata as any;
-    if (meta.questions_enabled === false) {
-      throw new Error('現在、管理者によって質問の受付が一時的に停止されています。');
-    }
+  // 管理者が全体で質問の受付を停止しているか(確認できなければ受け付けない)
+  const questionsEnabled = await loadQuestionsEnabled(supabase);
+  if (questionsEnabled === null) throw new Error('質問の受付状況を確認できませんでした。時間をおいてもう一度お試しください。');
+  if (!questionsEnabled) {
+    throw new Error('現在、管理者によって質問の受付が一時的に停止されています。');
   }
 
   // --- End Check ---

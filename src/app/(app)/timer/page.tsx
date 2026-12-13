@@ -5,22 +5,19 @@ import { redirect } from "next/navigation";
 import PomodoroTimer from "./components/PomodoroTimer";
 import StudentQAPanel from "./components/StudentQAPanel";
 import { resolveEffectiveRules, type RuleMap, type OrgRuleMap } from "@/lib/rules";
+import { loadQuestionsEnabled } from "@/lib/systemSettings";
 
 export default async function TimerPage() {
   const supabase = await createClient();
 
-  // configLogsはuser情報に依存しないので認証確認と並列に取得する
-  const [{ data: configLogs }, { data: { user } }] = await Promise.all([
-    supabase
-      .from('student_activity_logs')
-      .select('metadata')
-      .eq('activity_type', 'SYSTEM_CONFIG')
-      .order('created_at', { ascending: false })
-      .limit(1),
+  // 全体の質問受付の設定はuser情報に依存しないので認証確認と並列に取得する
+  const [questionsSetting, { data: { user } }] = await Promise.all([
+    loadQuestionsEnabled(supabase),
     supabase.auth.getUser(),
   ]);
 
-  const globalQuestionsEnabled = !(configLogs && configLogs.length > 0 && configLogs[0].metadata && (configLogs[0].metadata as any).questions_enabled === false);
+  // 取得に失敗したときは表示上は許可のままにする(送信時に askQuestion がもう一度確かめて断る)
+  const globalQuestionsEnabled = questionsSetting !== false;
 
   if (!user) {
     redirect('/login');
