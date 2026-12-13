@@ -34,10 +34,10 @@ body {
 
 /* 1. Glassmorphism Theme (Default High Readability Glass) */
 body.theme-glass {
-  /* 写真の上に一枚の膜をかける。本棚の写真は明るさが中くらいで細かい模様が多く、膜がないと上に乗る文字が
+  /* 写真の上に薄い膜をかける(島=カード類は濃く、それ以外は透かす。2026-12-13 ユーザー指示で62%→30%)。本棚の写真は明るさが中くらいで細かい模様が多く、膜がないと上に乗る文字が
      黒でも白でも溶けて読めなかった(見出し・サイドバーのアイコンなど、カードの外の文字も含む) */
   background-image:
-    linear-gradient(rgba(248, 250, 252, 0.62), rgba(248, 250, 252, 0.62)),
+    linear-gradient(rgba(248, 250, 252, 0.3), rgba(248, 250, 252, 0.3)),
     url('https://images.unsplash.com/photo-1681566715515-42b2aa04a0c5?auto=format&fit=crop&q=80&w=1600');
   background-size: cover;
   background-position: center;
@@ -47,7 +47,7 @@ body.theme-glass {
 @media (prefers-color-scheme: dark) {
   body.theme-glass {
     background-image:
-      linear-gradient(rgba(2, 6, 23, 0.62), rgba(2, 6, 23, 0.62)),
+      linear-gradient(rgba(2, 6, 23, 0.3), rgba(2, 6, 23, 0.3)),
       url('https://images.unsplash.com/photo-1681566715515-42b2aa04a0c5?auto=format&fit=crop&q=80&w=1600');
   }
 }
@@ -58,13 +58,21 @@ body.theme-glass header, body.theme-glass aside, body.theme-glass .card-glass {
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.6) !important;
   color: #0f172a !important;
-  box-shadow: 0 10px 40px 0 rgba(31, 38, 135, 0.06) !important;
+  /* ガラスの縁: 上の縁に細い光の線、内側にうっすらした光 */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 20px rgba(255, 255, 255, 0.35),
+    0 10px 40px 0 rgba(31, 38, 135, 0.08) !important;
 }
 @media (prefers-color-scheme: dark) {
   body.theme-glass header, body.theme-glass aside, body.theme-glass .card-glass {
   background-color: rgba(15, 23, 42, 0.8) !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   color: #f8fafc !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 24px rgba(255, 255, 255, 0.04),
+    0 10px 40px 0 rgba(0, 0, 0, 0.35) !important;
 }
 }
 /* スマホのメニュー(ドロワー)はページの上に重なるので、透けると文字が読めない。不透明に近づける */
