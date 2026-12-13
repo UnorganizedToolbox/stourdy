@@ -6,8 +6,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const params = await searchParams
   
   return (
-    <div className="flex-1 flex justify-center items-center h-screen bg-slate-50 dark:bg-slate-950">
-      <div className="card-glass bg-white/60 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm">
+    <div className="flex-1 flex flex-col items-center h-dvh overflow-y-auto px-4 py-8 bg-slate-50 dark:bg-slate-950">
+      <div className="my-auto card-glass bg-white/60 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm">
         <h1 className="text-2xl font-black font-title mb-6 text-center text-slate-800 dark:text-white">stourdy ログイン</h1>
         
         {params.error && (

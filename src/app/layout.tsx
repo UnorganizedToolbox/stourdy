@@ -26,7 +26,7 @@ export default async function RootLayout({
       </head>
       <body className={cn(
         "bg-slate-50 text-slate-800 dark:bg-darkbg-primary dark:text-slate-100",
-        "transition-colors duration-200 min-h-screen flex flex-col font-sans overflow-hidden",
+        "transition-colors duration-200 h-dvh flex flex-col font-sans overflow-hidden",
         theme
       )}>
         {children}

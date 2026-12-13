@@ -10,8 +10,8 @@ export default async function SignupPage({
   const error = params?.error as string | undefined;
 
   return (
-    <div className="flex-1 flex justify-center items-center h-screen bg-slate-50 dark:bg-darkbg-primary py-8">
-      <div className="card-glass bg-white/40 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm">
+    <div className="flex-1 flex flex-col items-center h-dvh overflow-y-auto px-4 py-8 bg-slate-50 dark:bg-darkbg-primary">
+      <div className="my-auto card-glass bg-white/40 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm">
         <h1 className="text-2xl font-black font-title mb-2 text-center text-slate-800 dark:text-white">新規登録申請</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 text-center mb-6">
           登録にはメールアドレスの確認と管理者による承認が必要です。承認されるまでログインできません。

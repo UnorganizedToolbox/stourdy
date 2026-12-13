@@ -3,7 +3,7 @@ import { OPERATOR_NAME } from '@/lib/siteConfig';
 
 export default function TermsPage() {
   return (
-    <div className="h-screen overflow-y-auto px-4 py-8 flex flex-col">
+    <div className="h-dvh overflow-y-auto px-4 py-8 flex flex-col">
       <div className="mb-4 max-w-4xl mx-auto w-full"><a href="/" className="text-brand-500 hover:underline font-bold">← トップへ戻る</a></div>
       <div className="max-w-4xl mx-auto card-glass bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200 dark:border-slate-800 p-8 md:p-12 rounded-3xl shadow-xl text-slate-800 dark:text-slate-200">
         <h1 className="text-3xl font-black mb-8 text-slate-900 dark:text-white border-b-2 border-brand-500 pb-4 inline-block">利用規約</h1>

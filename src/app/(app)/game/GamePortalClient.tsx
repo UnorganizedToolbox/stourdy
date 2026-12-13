@@ -112,7 +112,7 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
   return (
     <>
       <section className="flex-1 flex flex-col gap-6 max-w-[1000px] mx-auto w-full px-6 pt-4 pb-6 animate-in fade-in slide-in-from-bottom-4">
-        <div className="flex items-end justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div>
             <h2 className="text-3xl font-black font-title tracking-tight text-slate-800 dark:text-white flex items-center gap-3">
               <GamepadIcon /> Game Portal
@@ -134,8 +134,8 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
           </div>
         </div>
 
-        <div className="flex gap-6 items-start">
-          <div className="w-48 shrink-0 flex flex-col gap-2">
+        <div className="flex flex-col md:flex-row gap-4 md:gap-6 md:items-start">
+          <div className="md:w-48 shrink-0 grid grid-cols-2 md:flex md:flex-col gap-2">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -153,7 +153,7 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
             ))}
           </div>
 
-          <div className="flex-1 flex flex-col gap-4">
+          <div className="flex-1 min-w-0 flex flex-col gap-4">
             <div className="bg-white dark:bg-darkbg-secondary rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-100 dark:border-slate-800/50 bg-slate-50/50 dark:bg-slate-900/50 flex justify-between items-center">
                 <h3 className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">

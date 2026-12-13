@@ -12,8 +12,8 @@ export default async function VerifySignupPage({
   const resent = params?.resent === '1';
 
   return (
-    <div className="flex-1 flex justify-center items-center h-screen bg-slate-50 dark:bg-darkbg-primary">
-      <div className="card-glass bg-white/40 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm text-center">
+    <div className="flex-1 flex flex-col items-center h-dvh overflow-y-auto px-4 py-8 bg-slate-50 dark:bg-darkbg-primary">
+      <div className="my-auto card-glass bg-white/40 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl w-full max-w-sm text-center">
         <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center">
           <i className="fa-solid fa-envelope text-brand-600 dark:text-brand-400 text-xl"></i>
         </div>
