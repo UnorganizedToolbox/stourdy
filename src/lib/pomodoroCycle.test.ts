@@ -51,13 +51,18 @@ describe('resolveCycleState', () => {
 });
 
 describe('cycleExpiryMs', () => {
-  it('モードの所要時間に固定の猶予(25分)を足す', () => {
-    const workMs = 25 * 60 * 1000;
-    expect(cycleExpiryMs(workMs)).toBe(workMs + CYCLE_EXPIRY_BUFFER_MS);
+  // 期待値は実装の定数を使わず、具体的な値で書く(定数を写すと、定数を変えてもテストが通ってしまう)
+  it('25分の作業なら50分後に失効する', () => {
+    expect(cycleExpiryMs(1_500_000)).toBe(3_000_000);
   });
 
-  it('猶予の定数は25分', () => {
-    expect(CYCLE_EXPIRY_BUFFER_MS).toBe(25 * 60 * 1000);
+  it('5分の休憩なら30分後、40分の作業なら65分後に失効する', () => {
+    expect(cycleExpiryMs(300_000)).toBe(1_800_000);
+    expect(cycleExpiryMs(2_400_000)).toBe(3_900_000);
+  });
+
+  it('猶予は25分', () => {
+    expect(CYCLE_EXPIRY_BUFFER_MS).toBe(1_500_000);
   });
 });
 

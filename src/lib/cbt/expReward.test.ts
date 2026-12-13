@@ -49,20 +49,19 @@ describe('computeNoDeadlineExp', () => {
 });
 
 describe('computePermanentExp', () => {
-  it('adds the base EXP plus streak bonus for days under the cap', () => {
-    const exp = computePermanentExp(3, DEFAULT_EXP_RATES);
-    expect(exp).toBeCloseTo(5 + 3 * 0.5);
+  // 既定値: 基礎5、1日あたり0.5、上限10日。期待値は式を写さず具体的な値で書く
+  it('連続3日なら 6.5', () => {
+    expect(computePermanentExp(3, DEFAULT_EXP_RATES)).toBe(6.5);
   });
 
-  it('caps the streak bonus at the configured max days', () => {
-    const at10 = computePermanentExp(10, DEFAULT_EXP_RATES);
-    const at100 = computePermanentExp(100, DEFAULT_EXP_RATES);
-    expect(at100).toBe(at10);
-    expect(at10).toBeCloseTo(5 + 10 * 0.5);
+  it('上限(10日)を超えても 10 のまま', () => {
+    expect(computePermanentExp(10, DEFAULT_EXP_RATES)).toBe(10);
+    expect(computePermanentExp(11, DEFAULT_EXP_RATES)).toBe(10);
+    expect(computePermanentExp(100, DEFAULT_EXP_RATES)).toBe(10);
   });
 
-  it('gives just the base EXP on day 1 (no streak yet)', () => {
-    expect(computePermanentExp(1, DEFAULT_EXP_RATES)).toBeCloseTo(5.5);
+  it('1日目も連続1日分のボーナスが付き 5.5(保存の前に grantExp で整数に丸める)', () => {
+    expect(computePermanentExp(1, DEFAULT_EXP_RATES)).toBe(5.5);
   });
 });
 

@@ -5,6 +5,7 @@ import { ACHIEVEMENTS_DICT, AchievementCategory } from "@/lib/gamification/achie
 import { cn } from "@/lib/utils";
 import { Trophy, CalendarDays, CalendarClock, Sparkles, Star, Lock, PartyPopper } from "lucide-react";
 import { calc_Lv_from_EXP } from '@/lib/gamification/level';
+import { achievementProgress, infiniteTiers } from '@/lib/gamification/progress';
 
 type TabConfig = {
   id: AchievementCategory;
@@ -29,23 +30,15 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
     (a) => a.category === activeTab
   );
 
-  const getProgress = (id: string) => {
-    switch(id) {
-      case 'TOTAL_STUDY_INFINITE':
-        return (profile?.total_study_minutes || 0) / 60; // 時間単位
-      case 'LOGIN_STREAK_INFINITE':
-      case 'LOGIN_STREAK_7':
-        return profile?.current_streak_days || 0;
-      case 'DAILY_1_POMO':
-        return activityStats?.dailyPomoCount || 0;
-      case 'WEEKLY_7_POMO':
-        return activityStats?.weeklyPomoCount || 0;
-      case 'TOTAL_TASKS_INFINITE':
-        return activityStats?.dailyPomoCount || 0; // TODO: 本来はタスク完了数を取得する
-      default:
-        return 0;
-    }
+  // 報酬の評価(engine.ts)と同じ数え方(src/lib/gamification/progress.ts)
+  const stats = {
+    totalStudyMinutes: profile?.total_study_minutes || 0,
+    loginStreakDays: profile?.current_streak_days || 0,
+    totalPomodoros: activityStats?.totalPomodoros || 0,
+    dailyPomodoros: activityStats?.dailyPomodoros || 0,
+    weeklyPomodoros: activityStats?.weeklyPomodoros || 0,
   };
+  const getProgress = (id: string) => achievementProgress(id, stats);
 
   const achievementsWithStatus: any[] = [];
   
@@ -53,7 +46,7 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
     let currentProgress = getProgress(achieve.id);
 
     if (achieve.isInfinite && achieve.infiniteStep) {
-      const completedTiers = Math.floor(currentProgress / achieve.infiniteStep);
+      const { completedTiers, nextTarget } = infiniteTiers(achieve, currentProgress);
       for (let i = 1; i <= completedTiers; i++) {
         const tierId = `${achieve.id}_tier_${i}`;
         const isUnlockedInDb = unlockedIds.includes(tierId);
@@ -73,7 +66,6 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
         });
       }
       
-      const nextTarget = (completedTiers + 1) * achieve.infiniteStep;
       achievementsWithStatus.push({
         ...achieve,
         id: `${achieve.id}_next`,
@@ -89,7 +81,13 @@ export default function GamePortalClient({ profile, unlockedIds, activityStats }
       let isCompleted = currentProgress >= targetProgress;
       currentProgress = Math.min(currentProgress, targetProgress);
       const progressPercent = Math.min(100, (currentProgress / targetProgress) * 100);
-      const isUnlockedInDb = achieve.category === 'DAILY' ? activityStats?.rewardedToday?.includes(achieve.id) : activityStats?.rewardedThisWeek?.includes(achieve.id);
+      // デイリー・ウィークリーはその日・その週の受け取り、通常・限定は実績の記録で見る
+      // (以前は通常・限定もウィークリーの受け取りを見ていて、獲得済みでも未受け取りに見えた)
+      const isUnlockedInDb = achieve.category === 'DAILY'
+        ? activityStats?.rewardedToday?.includes(achieve.id)
+        : achieve.category === 'WEEKLY'
+          ? activityStats?.rewardedThisWeek?.includes(achieve.id)
+          : unlockedIds.includes(achieve.id);
 
       achievementsWithStatus.push({
         ...achieve,

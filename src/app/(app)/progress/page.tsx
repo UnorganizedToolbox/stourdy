@@ -1,5 +1,7 @@
 import { createClient } from "@/utils/supabase/server";
+import LoadErrorNotice from "../components/LoadErrorNotice";
 import { loadPomodoroAnalytics } from "@/lib/pomodoroAnalyticsLoader";
+import { fetchAllResult } from "@/lib/fetchAll";
 import PomodoroAnalyticsPanel from "../components/PomodoroAnalyticsPanel";
 import WeeklyReportCard from "../components/WeeklyReportCard";
 import { WEEKLY_REPORT_COLUMNS, type WeeklyReportRow } from "@/lib/weeklyReport/types";
@@ -9,6 +11,7 @@ export default async function ProgressPage() {
   const { data: { user } } = await supabase.auth.getUser();
 
   const subjectStats: Record<string, { minutes: number, ratings: number[], avgRating: number }> = {};
+  let subjectLoadFailed = false;
   const [analytics, reportRes, profileRes] = user
     ? await Promise.all([
       loadPomodoroAnalytics(supabase, user.id),
@@ -20,12 +23,16 @@ export default async function ProgressPage() {
   const aiReportEnabled = profileRes?.data?.ai_report_enabled !== false;
 
   if (user) {
-    const { data: logs } = await supabase
+    // 全期間の完了の記録。1000行を超えても欠けないようにページに分けて取る
+    const { data: logs, error: logsError } = await fetchAllResult<{ metadata: unknown }>((from, to) => supabase
       .from('student_activity_logs')
       .select('metadata')
       .eq('student_id', user.id)
-      .eq('activity_type', 'POMODORO_COMPLETED');
-      
+      .eq('activity_type', 'POMODORO_COMPLETED')
+      .order('id')
+      .range(from, to));
+    subjectLoadFailed = !!logsError;
+
     if (logs) {
       logs.forEach(log => {
         const meta = log.metadata as { subject?: string, minutes?: number, concentrationRating?: number } | null;
@@ -67,8 +74,10 @@ export default async function ProgressPage() {
         {/* Progress Chart */}
         <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm flex flex-col">
           <h4 className="font-bold font-title border-b border-slate-100 dark:border-slate-800 pb-2 mb-4 text-brand-600">科目別 学習時間と集中度</h4>
-          
-          {Object.keys(subjectStats).length === 0 ? (
+
+          {subjectLoadFailed ? (
+            <LoadErrorNotice what="科目別の学習記録" />
+          ) : Object.keys(subjectStats).length === 0 ? (
             <div className="flex-1 bg-slate-50 dark:bg-slate-800/30 rounded-xl border border-slate-100 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400">
               <i className="fa-solid fa-chart-pie text-4xl mb-3"></i>
               <p className="text-sm font-medium">データ収集中...</p>

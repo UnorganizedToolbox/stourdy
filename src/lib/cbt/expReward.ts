@@ -1,3 +1,5 @@
+import { jstDateStr } from '../formatDate';
+
 // CBT課題の採点結果からEXPを計算する純粋関数群。
 // 実装イメージ文書(v4) 8章の計算式をベースに、2026-09-26のCBT締切倍率是正で一部変更した:
 //   - deadline(期限付き): no_deadlineと同じ「自己ベストとの差分(%)」を基礎EXPに対する割合
@@ -42,14 +44,11 @@ export function computePermanentExp(
   return config.singleBaseExp + Math.min(streakDays, config.singleStreakBonusCapDays) * config.singleStreakBonusPerDay;
 }
 
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-
 // ISO日時文字列を「JSTでの日付」(YYYY-MM-DD)に変換する。連続日数の判定はJSTの
 // カレンダー日で行う(サーバーはUTCで動くため、そのまま使うと日本時間の日付と
-// ズレる)。
+// ズレる)。実体は formatDate の jstDateStr。
 export function toJstDateStr(isoString: string): string {
-  const jstMs = new Date(isoString).getTime() + JST_OFFSET_MS;
-  return new Date(jstMs).toISOString().slice(0, 10);
+  return jstDateStr(isoString);
 }
 
 // pastDates: 過去に提出済みの日付(JST, 'YYYY-MM-DD')の集合(重複可・順不同)。

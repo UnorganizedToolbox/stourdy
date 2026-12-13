@@ -13,9 +13,9 @@ describe('formatJstDate', () => {
   });
 
   it('accepts a Date object and a timestamp number, not just an ISO string', () => {
-    const iso = '2026-10-11T03:00:00Z'; // 2026-10-11 12:00 JST
-    expect(formatJstDate(new Date(iso))).toBe(formatJstDate(iso));
-    expect(formatJstDate(new Date(iso).getTime())).toBe(formatJstDate(iso));
+    const iso = '2026-10-11T18:00:00Z'; // 2026-10-12 03:00 JST(UTC では前日)
+    expect(formatJstDate(new Date(iso))).toBe('2026/10/12');
+    expect(formatJstDate(new Date(iso).getTime())).toBe('2026/10/12');
   });
 });
 
@@ -43,6 +43,11 @@ describe('startOfJstDayISO', () => {
   });
   it('日本時間の0時ちょうどはその日の0時', () => {
     expect(startOfJstDayISO(new Date('2026-11-28T00:00:00+09:00'))).toBe('2026-11-27T15:00:00.000Z');
+  });
+  it('UTC で書いた時刻でも日本時間の日付で区切る(サーバーは UTC で動く)', () => {
+    // 2026-11-27T14:59:59Z = 2026-11-27 23:59:59 JST、2026-11-27T15:00:00Z = 2026-11-28 00:00 JST
+    expect(startOfJstDayISO(new Date('2026-11-27T14:59:59Z'))).toBe('2026-11-26T15:00:00.000Z');
+    expect(startOfJstDayISO(new Date('2026-11-27T15:00:00Z'))).toBe('2026-11-27T15:00:00.000Z');
   });
 });
 

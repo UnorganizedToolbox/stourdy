@@ -1,4 +1,5 @@
 import { EXP_CONFIG } from "./config";
+import { jstDateStr } from "@/lib/formatDate";
 
 export type AchievementCategory = 'GENERAL' | 'DAILY' | 'WEEKLY' | 'EVENT';
 
@@ -23,9 +24,12 @@ export interface AchievementDef {
   activeWindow?: AchievementActiveWindow; // EVENT実績: この期間外は未達成なら一覧に表示しない(年をまたがない範囲のみ対応)
 }
 
+// 期間は日本時間の月日で判定する(サーバーは UTC、端末は端末の時刻帯なので、getMonth() だと日本時間の
+// 0〜9時にサーバーと画面で食い違っていた)。
 export function isWithinActiveWindow(win: AchievementActiveWindow, date: Date = new Date()): boolean {
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
+  const [, m, d] = jstDateStr(date).split('-').map(Number);
+  const month = m;
+  const day = d;
   const value = month * 100 + day;
   const start = win.startMonth * 100 + win.startDay;
   const end = win.endMonth * 100 + win.endDay;

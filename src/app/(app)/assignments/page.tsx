@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import LoadErrorNotice from "../components/LoadErrorNotice";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { formatJstDateTime } from "@/lib/formatDate";
@@ -27,17 +29,21 @@ export default async function StudentAssignmentsPage() {
   if (!user) redirect('/login');
 
   // profile/assignments/attemptsは互いに独立したデータなので並列に取得する
-  const [{ data: profile }, { data: assignments }, { data: attempts }] = await Promise.all([
+  const [{ data: profile }, { data: assignments, error: assignmentsError }, { data: attempts, error: attemptsError }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user.id).single(),
-    supabase
+    fetchAllResult((from, to) => supabase
       .from('problem_assignments')
       .select('id, delivery_mode, due_at, grading_mode, created_at, problem_decks:deck_id (title)')
-      .order('created_at', { ascending: false }),
-    supabase
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to)),
+    fetchAllResult((from, to) => supabase
       .from('problem_attempts')
       .select('assignment_id, attempt_number, status, score, submitted_at')
       .eq('student_id', user.id)
-      .order('attempt_number', { ascending: false }),
+      .order('attempt_number', { ascending: false })
+      .order('id')
+      .range(from, to)),
   ]);
   if (profile?.role !== 'student') redirect('/');
 
@@ -68,6 +74,7 @@ export default async function StudentAssignmentsPage() {
         <h2 className="text-2xl font-black font-title text-slate-800 dark:text-white">課題</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">配信された問題に挑戦しましょう。</p>
       </div>
+      {(assignmentsError || attemptsError) && <LoadErrorNotice what="課題" />}
 
       <div className="card-glass bg-white dark:bg-darkbg-secondary border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm divide-y divide-slate-100 dark:divide-slate-800">
         {assignments && assignments.length > 0 ? (

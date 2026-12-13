@@ -18,6 +18,9 @@ import {
 import { createAdminClient } from "@/utils/supabase/admin";
 import type { TemplateKind, SubQuestionDef, PairItem, VariableDef, ResolvedVariables } from "@/lib/cbt/types";
 
+// 一意制約に当たった
+const UNIQUE_VIOLATION = '23505';
+
 async function verifyStudent() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -181,26 +184,32 @@ export async function startAttempt(assignmentId: string): Promise<ActionResult> 
       questions.push({ templateId, resolvedVariables: resolved.values });
     }
 
-    const { count: attemptCount, error: countError } = await supabase
-      .from('problem_attempts')
-      .select('id', { count: 'exact', head: true })
-      .eq('assignment_id', assignmentId)
-      .eq('student_id', userId);
-    if (countError) return { ok: false, error: `これまでの挑戦の取得に失敗しました: ${countError.message}` };
-
     // 挑戦の作成はサーバーだけが行う(生徒が直接作れると、好きな問題で挑戦を作れてしまう)。
     // 配信が自分に向いていることは、上の loadAssignment が生徒の権限(RLS)で読めたことで確かめている。
-    const { data, error } = await createAdminClient().from('problem_attempts').insert({
-      assignment_id: assignmentId,
-      student_id: userId,
-      attempt_number: (attemptCount ?? 0) + 1,
-      questions,
-    }).select('id').single();
+    // 番号は「これまでの数 + 1」。同時に始めると同じ番号になり、一意制約(20261213130000)に当たるので数え直す。
+    let data: { id: string } | null = null;
+    for (let tries = 0; tries < 3 && !data; tries++) {
+      const { count: attemptCount, error: countError } = await supabase
+        .from('problem_attempts')
+        .select('id', { count: 'exact', head: true })
+        .eq('assignment_id', assignmentId)
+        .eq('student_id', userId);
+      if (countError) return { ok: false, error: `これまでの挑戦の取得に失敗しました: ${countError.message}` };
 
-    if (error) {
-      console.error('Failed to create attempt', error);
-      return { ok: false, error: `問題の生成に失敗しました: ${error.message}` };
+      const inserted = await createAdminClient().from('problem_attempts').insert({
+        assignment_id: assignmentId,
+        student_id: userId,
+        attempt_number: (attemptCount ?? 0) + 1,
+        questions,
+      }).select('id').single();
+
+      if (inserted.error && inserted.error.code !== UNIQUE_VIOLATION) {
+        console.error('Failed to create attempt', inserted.error);
+        return { ok: false, error: `問題の生成に失敗しました: ${inserted.error.message}` };
+      }
+      data = inserted.data;
     }
+    if (!data) return { ok: false, error: '問題の生成に失敗しました。もう一度お試しください' };
 
     revalidatePath(`/assignments/${assignmentId}`);
     revalidatePath('/assignments');

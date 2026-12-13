@@ -1,4 +1,6 @@
 import Link from "next/link";
+import LoadErrorNotice from "../../../components/LoadErrorNotice";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { ClipboardCheck } from "lucide-react";
 import type { createClient } from "@/utils/supabase/server";
 import { formatJstDateTime } from "@/lib/formatDate";
@@ -44,15 +46,19 @@ export default async function AssignmentResultsCard({
   supabase: Awaited<ReturnType<typeof createClient>>;
   student: { id: string; organization_id: string | null; created_at: string };
 }) {
-  const [{ data: assignments }, { data: attempts }] = await Promise.all([
-    supabase
+  const [{ data: assignments, error: assignmentsError }, { data: attempts, error: attemptsError }] = await Promise.all([
+    fetchAllResult((from, to) => supabase
       .from('problem_assignments')
       .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at, created_at, problem_decks:deck_id (title)')
-      .order('created_at', { ascending: false }),
-    supabase
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to)),
+    fetchAllResult((from, to) => supabase
       .from('problem_attempts')
       .select('id, assignment_id, status, score, started_at, submitted_at, questions, sub_results')
-      .eq('student_id', student.id),
+      .eq('student_id', student.id)
+      .order('id')
+      .range(from, to)),
   ]);
 
   const assignmentRows = (assignments || []) as unknown as AssignmentRow[];
@@ -85,6 +91,7 @@ export default async function AssignmentResultsCard({
         <ClipboardCheck className="w-5 h-5 text-brand-500" />
         課題の成績
       </h3>
+      {(assignmentsError || attemptsError) && <LoadErrorNotice what="課題の成績" />}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[

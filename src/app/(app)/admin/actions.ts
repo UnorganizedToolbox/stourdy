@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from "@/utils/supabase/server";
+import { requireAdmin, requireStaff } from "@/lib/auth/staff";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { signQaImages } from "@/lib/qaImages";
@@ -8,32 +9,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { RULE_DEFS, type RuleMap, type OrgRuleMap, isValidThemeValue } from "@/lib/rules";
 import { generateTempPassword, isValidEmail } from "@/lib/tempPassword";
 
+// 管理者だけ。サーバーの Supabase クライアントを返す
 async function verifyAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('ログインしていません');
-
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
-  if (profile?.role !== 'admin') throw new Error('権限がありません');
-
-  return supabase;
+  return (await requireAdmin()).supabase;
 }
 
-async function verifyAdminOrTeacher() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('ログインしていません');
-
-  const { data: profile } = await supabase.from('profiles').select('role, organization_id').eq('id', user.id).single();
-  if (profile?.role !== 'admin' && profile?.role !== 'teacher') throw new Error('権限がありません');
-
-  return {
-    supabase,
-    userId: user.id,
-    callerRole: profile.role as 'admin' | 'teacher',
-    callerOrgId: profile.organization_id as string | null,
-  };
-}
+const verifyAdminOrTeacher = requireStaff;
 
 // 団体の人数上限(-1 は無制限)をチェックする。上限に達している場合は例外を投げる。
 async function checkOrgCapacity(supabase: SupabaseClient, organizationId: string) {
@@ -412,19 +393,14 @@ export async function addAdminReply(formData: FormData) {
     image_url = filePath;
   }
 
-  const updatedReplies = [...(question.replies || []), {
-    role: 'admin',
-    text: trimmed,
-    image_url,
-    created_at: new Date().toISOString(),
-  }];
+  // 読んで書き戻すと、生徒の返信と同時のときに片方が消えるので、DB でその場に足す(20261213130000)
+  const { data: appended, error } = await supabase.rpc('append_question_reply', {
+    p_question_id: questionId,
+    p_reply: { role: 'admin', text: trimmed, image_url, created_at: new Date().toISOString() },
+    p_status: 'answered',
+  });
 
-  const { error } = await supabase.from('questions').update({
-    replies: updatedReplies,
-    status: 'answered',
-  }).eq('id', questionId);
-
-  if (error) {
+  if (error || !appended) {
     console.error('Failed to add admin reply', error);
     throw new Error('返信の送信に失敗しました');
   }

@@ -1,4 +1,5 @@
 import { signQaImages } from "@/lib/qaImages";
+import { fetchAllResult } from "@/lib/fetchAll";
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
@@ -46,11 +47,13 @@ export default async function TimerPage() {
   }
 
   // Fetch open questions for this user
-  const { data: questions } = await supabase
+  const { data: questions } = await fetchAllResult((from, to) => supabase
     .from('questions')
     .select('*')
     .eq('student_uuid', user.id)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .order('id')
+    .range(from, to));
 
   return (
     <section className="flex-1 flex flex-col gap-6 max-w-[1400px] mx-auto w-full px-6 pt-2 pb-6">

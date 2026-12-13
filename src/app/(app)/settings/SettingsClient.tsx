@@ -46,6 +46,7 @@ function SettingsContent() {
   const [saveMessage, setSaveMessage] = useState('');
   const [isLinkingGoogle, startGoogleLinkTransition] = useTransition();
   const [googleLinkError, setGoogleLinkError] = useState<string | null>(null);
+  const [avatarSaveError, setAvatarSaveError] = useState<string | null>(null);
   const [googleLinked, setGoogleLinked] = useState(false);
   const [effectiveRules, setEffectiveRules] = useState<Record<RuleKey, boolean>>({} as Record<RuleKey, boolean>);
 
@@ -136,11 +137,18 @@ function SettingsContent() {
   // Save changes to Supabase
   const updateAvatarInDB = async (seed: string, collection: string[]) => {
     if (!userId) return;
-    await supabase.from('profiles').update({
+    const { error } = await supabase.from('profiles').update({
       avatar_seed: seed,
       saved_avatars: collection
     }).eq('id', userId);
-    
+    // 保存に失敗したまま「変更できた」ように見せない
+    if (error) {
+      console.error('Failed to save avatar', error);
+      setAvatarSaveError('アイコンの保存に失敗しました。時間をおいてもう一度お試しください。');
+      return;
+    }
+    setAvatarSaveError(null);
+
     // Fallback local storage for instantaneous cross-tab updates without realtime
     localStorage.setItem('avatarSeed', seed);
     window.dispatchEvent(new Event('avatarChanged'));
@@ -160,7 +168,7 @@ function SettingsContent() {
 
   useEffect(() => {
     const tab = searchParams.get('tab') as Tab;
-    if (tab && ['general', 'profile', 'gamification', 'theme', 'billing', 'ai'].includes(tab)) {
+    if (tab && ['general', 'profile', 'gamification', 'theme', 'sync', 'billing', 'ai'].includes(tab)) {
       setActiveTab(tab);
     }
   }, [searchParams]);
@@ -280,6 +288,7 @@ function SettingsContent() {
                       <ProceduralAvatar seed={avatarSeed} />
                     </div>
                     <span className="text-xs font-bold text-brand-600 bg-brand-50 px-3 py-1.5 rounded-full border border-brand-200">現在のアイコン</span>
+                    {avatarSaveError && <p className="text-xs font-bold text-rose-600 max-w-[12rem] text-center">{avatarSaveError}</p>}
                   </div>
 
                   {/* Gacha & Collection */}

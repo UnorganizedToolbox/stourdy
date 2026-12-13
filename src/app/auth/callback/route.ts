@@ -5,7 +5,10 @@ import { createClient } from '@/utils/supabase/server'
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
+  // 戻り先はこのサイトの中のパスだけ。'@evil.example' や '//evil.example' を受け付けると、
+  // `${origin}${next}` が別のホストを指してしまう(オープンリダイレクト)
+  const rawNext = searchParams.get('next') ?? '/'
+  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\') ? rawNext : '/'
 
   if (code) {
     const supabase = await createClient()

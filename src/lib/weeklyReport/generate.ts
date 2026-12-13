@@ -13,6 +13,7 @@ import {
   type WeeklyInputs,
 } from './summary';
 import { writeReportWithLlm } from './llm';
+import { fetchAll, chunk } from '@/lib/fetchAll';
 
 // 週次の学習分析を作って weekly_reports に保存する。service_role のクライアント(RLS を通らない)で呼ぶこと。
 // 呼び出し元: 毎週の cron(/api/cron/weekly-reports)と、管理者の「今すぐ作る」。
@@ -49,30 +50,12 @@ export interface GenerateResult {
   remaining: number;
 }
 
-const PAGE = 1000;
-const IN_CHUNK = 200;
-
-// Supabase は1回の応答の行数に上限がある(既定 1000)。空のページが返るまで取り続ける。
-export async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, what: string): Promise<T[]> {
-  const out: T[] = [];
-  // 次の開始位置は、実際に返ってきた行数だけ進める(サーバーの上限が PAGE より小さくても飛ばさない)
-  for (;;) {
-    const from = out.length;
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(`${what}の取得に失敗しました: ${error.message}`);
-    if (!data || data.length === 0) break;
-    out.push(...data);
-  }
-  return out;
-}
-
 // 分析がある生徒と、その作成日時(複数あれば最新)。長い id の一覧を .in() に渡すと URL が長くなりすぎるので、分けて問い合わせる。
 async function reportTimes(admin: SupabaseClient, studentIds: string[], weekStart?: string): Promise<Map<string, string>> {
   const latest = new Map<string, string>();
-  for (let i = 0; i < studentIds.length; i += IN_CHUNK) {
-    const chunk = studentIds.slice(i, i + IN_CHUNK);
+  for (const ids of chunk(studentIds)) {
     const rows = await fetchAll<{ student_id: string; created_at: string }>((from, to) => {
-      let q = admin.from('weekly_reports').select('student_id, created_at').in('student_id', chunk);
+      let q = admin.from('weekly_reports').select('student_id, created_at').in('student_id', ids);
       if (weekStart) q = q.eq('week_start', weekStart);
       return q.order('student_id').order('week_start').range(from, to);
     }, '分析');
@@ -124,14 +107,14 @@ export async function generateWeeklyReports(admin: SupabaseClient, opts: Generat
   }
 
   // この週に締切があった課題(全員分をまとめて取り、生徒ごとに対象かどうかを判定する)
-  const { data: dueRows, error: dueError } = await admin
+  const dueAssignments = await fetchAll<AssignmentTargetInfo & { id: string }>((from, to) => admin
     .from('problem_assignments')
     .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at')
     .eq('delivery_mode', 'deadline')
     .gte('due_at', weekStartISO)
-    .lt('due_at', weekEndISO);
-  if (dueError) throw new Error(`この週に締切のあった課題の取得に失敗しました: ${dueError.message}`);
-  const dueAssignments = (dueRows || []) as (AssignmentTargetInfo & { id: string })[];
+    .lt('due_at', weekEndISO)
+    .order('id')
+    .range(from, to), 'この週に締切のあった課題');
 
   for (const [index, student] of students.entries()) {
     if (opts.deadlineMs && Date.now() > opts.deadlineMs) {
@@ -173,37 +156,37 @@ async function generateOne(
 
   // どれかの取得に失敗したら、この生徒の分析は作らない(空のデータで「学習ゼロ・未提出」と書いて保存しないため)。
   // 呼び出し側が失敗として数え、次の生徒に進む。
-  const [work, attemptRes, examRes, dueRes, kyotsu] = await Promise.all([
+  const [work, attemptRows, examRows, dueAttempts, kyotsu] = await Promise.all([
     // 型は SSR 用クライアントだが、問い合わせの形は同じ
     loadCompletedWorkSegments(admin as never, student.id, { sinceISO: ctx.prevWeekStartISO, untilISO: ctx.weekEndISO }),
-    admin
+    fetchAll<{ score: number | null; submitted_at: string | null; questions: unknown; sub_results: unknown }>((from, to) => admin
       .from('problem_attempts')
       .select('score, submitted_at, questions, sub_results')
       .eq('student_id', student.id)
       .eq('status', 'graded')
       .gte('submitted_at', ctx.prevWeekStartISO)
-      .lt('submitted_at', ctx.weekEndISO),
-    admin
+      .lt('submitted_at', ctx.weekEndISO)
+      .order('id')
+      .range(from, to), '解答'),
+    fetchAll<{ category: string; subject: string; score: number; max_score: number; taken_on: string }>((from, to) => admin
       .from('exam_records')
       .select('category, subject, score, max_score, taken_on')
       .eq('student_id', student.id)
-      .lt('taken_on', weekEndDate),
+      .lt('taken_on', weekEndDate)
+      .order('id')
+      .range(from, to), 'テストの記録'),
     due.length > 0
-      ? admin
+      ? fetchAll<{ assignment_id: string; submitted_at: string | null }>((from, to) => admin
         .from('problem_attempts')
         .select('assignment_id, submitted_at')
         .eq('student_id', student.id)
         .in('assignment_id', due.map(a => a.id))
         .in('status', ['submitted', 'graded'])
-      : Promise.resolve({ data: [] as { assignment_id: string; submitted_at: string | null }[], error: null }),
+        .order('id')
+        .range(from, to), '締切のあった課題の提出')
+      : Promise.resolve([] as { assignment_id: string; submitted_at: string | null }[]),
     loadKyotsuProgress(admin, student.id, student.target_date, weekEndDate),
   ]);
-  if (attemptRes.error) throw new Error(`解答の取得に失敗しました: ${attemptRes.error.message}`);
-  if (examRes.error) throw new Error(`テストの記録の取得に失敗しました: ${examRes.error.message}`);
-  if (dueRes.error) throw new Error(`締切のあった課題の提出の取得に失敗しました: ${dueRes.error.message}`);
-  const attemptRows = attemptRes.data;
-  const examRows = examRes.data;
-  const dueAttempts = dueRes.data;
 
   const attempts = (attemptRows || []).map(a => ({
     submittedAt: a.submitted_at as string,

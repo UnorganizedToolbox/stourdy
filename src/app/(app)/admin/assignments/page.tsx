@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -11,10 +12,12 @@ export default async function AdminAssignmentsPage() {
 
   const [{ data: profile }, { data: assignments }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
-    supabase
+    fetchAllResult((from, to) => supabase
       .from('problem_assignments')
       .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at, grading_mode, created_at, problem_decks:deck_id (title), organizations:organization_id (name)')
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to)),
   ]);
   if (profile?.role !== 'admin' && profile?.role !== 'teacher') redirect('/');
 

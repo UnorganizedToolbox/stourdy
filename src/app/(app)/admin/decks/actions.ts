@@ -1,25 +1,13 @@
 'use server'
 
 import { createClient } from "@/utils/supabase/server";
+import { requireStaff } from "@/lib/auth/staff";
+import { fetchAll, chunk } from "@/lib/fetchAll";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { flattenDeck, totalDeckWeight, DECK_MAX_QUESTIONS, type DeckItemInput, type DeckChildKind } from "@/lib/cbt/deck";
 
-async function verifyAdminOrTeacher() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('ログインしていません');
-
-  const { data: profile } = await supabase.from('profiles').select('role, organization_id').eq('id', user.id).single();
-  if (profile?.role !== 'admin' && profile?.role !== 'teacher') throw new Error('権限がありません');
-
-  return {
-    supabase,
-    userId: user.id,
-    callerRole: profile.role as 'admin' | 'teacher',
-    callerOrgId: profile.organization_id as string | null,
-  };
-}
+const verifyAdminOrTeacher = requireStaff;
 
 export interface DeckItemForm {
   childKind: DeckChildKind;
@@ -67,24 +55,32 @@ async function loadOrgDeckItemsMap(
   supabase: Awaited<ReturnType<typeof createClient>>,
   organizationId: string | null,
 ): Promise<Map<string, DeckItemInput[]>> {
-  const deckQuery = supabase.from('problem_decks').select('id');
-  const { data: decks } = organizationId
-    ? await deckQuery.or(`organization_id.eq.${organizationId},organization_id.is.null`)
-    : await deckQuery.is('organization_id', null);
-  const deckIds = (decks ?? []).map(d => d.id);
+  // 取得に失敗したまま続けると循環の検査を素通りするので、例外にする
+  const decks = await fetchAll<{ id: string }>((from, to) => {
+    const q = supabase.from('problem_decks').select('id');
+    return (organizationId
+      ? q.or(`organization_id.eq.${organizationId},organization_id.is.null`)
+      : q.is('organization_id', null)).order('id').range(from, to);
+  }, 'デッキ');
+  const deckIds = decks.map(d => d.id);
   if (deckIds.length === 0) return new Map();
 
-  const { data: items } = await supabase
-    .from('deck_items')
-    .select('parent_deck_id, child_kind, child_deck_id, child_template_id, weight')
-    .in('parent_deck_id', deckIds);
+  const items: { parent_deck_id: string; child_kind: string; child_deck_id: string | null; child_template_id: string | null; weight: number }[] = [];
+  for (const ids of chunk(deckIds)) {
+    items.push(...await fetchAll<(typeof items)[number]>((from, to) => supabase
+      .from('deck_items')
+      .select('parent_deck_id, child_kind, child_deck_id, child_template_id, weight')
+      .in('parent_deck_id', ids)
+      .order('id')
+      .range(from, to), 'デッキの構成'));
+  }
 
   const map = new Map<string, DeckItemInput[]>();
-  for (const row of items ?? []) {
+  for (const row of items) {
     const list = map.get(row.parent_deck_id) ?? [];
     list.push({
       childKind: row.child_kind as DeckChildKind,
-      childId: row.child_kind === 'deck' ? row.child_deck_id : row.child_template_id,
+      childId: (row.child_kind === 'deck' ? row.child_deck_id : row.child_template_id) ?? '',
       weight: row.weight,
     });
     map.set(row.parent_deck_id, list);
@@ -148,39 +144,22 @@ export async function saveDeck(input: DeckInput): Promise<SaveDeckResult> {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
-    const deckRow = {
-      teacher_id: userId,
-      organization_id: organizationId,
-      title,
-      exam_category: input.examCategory === 'kyotsu' ? 'kyotsu' : null,
-      updated_at: new Date().toISOString(),
-    };
-
-    let deckId = input.id;
-    if (deckId) {
-      const { error } = await supabase.from('problem_decks').update(deckRow).eq('id', deckId);
-      if (error) return { ok: false, error: `デッキの更新に失敗しました: ${error.message}` };
-    } else {
-      const { data, error } = await supabase.from('problem_decks').insert(deckRow).select('id').single();
-      if (error) return { ok: false, error: `デッキの作成に失敗しました: ${error.message}` };
-      deckId = data.id;
-    }
-
-    // 子要素は毎回まるごと入れ替える(削除して作り直す)
-    const { error: deleteError } = await supabase.from('deck_items').delete().eq('parent_deck_id', deckId);
-    if (deleteError) return { ok: false, error: `デッキ構成の更新に失敗しました: ${deleteError.message}` };
-
-    const { error: insertError } = await supabase.from('deck_items').insert(
-      items.map((item, idx) => ({
-        parent_deck_id: deckId,
-        position: idx,
+    // 本体と構成(子要素は毎回まるごと入れ替える)を1つのトランザクションで保存する(20261213130000)。
+    // 途中で失敗しても、空のデッキや作りかけのデッキは残らない。
+    const { data: deckId, error: saveError } = await supabase.rpc('save_deck', {
+      p_deck_id: input.id ?? null,
+      p_teacher_id: userId,
+      p_organization_id: organizationId,
+      p_title: title,
+      p_exam_category: input.examCategory === 'kyotsu' ? 'kyotsu' : null,
+      p_items: items.map(item => ({
         child_kind: item.childKind,
         child_deck_id: item.childKind === 'deck' ? item.childId : null,
         child_template_id: item.childKind === 'template' ? item.childId : null,
         weight: item.weight,
       })),
-    );
-    if (insertError) return { ok: false, error: `デッキ構成の保存に失敗しました: ${insertError.message}` };
+    });
+    if (saveError || !deckId) return { ok: false, error: `デッキの保存に失敗しました: ${saveError?.message ?? '不明なエラー'}` };
 
     revalidatePath('/admin/decks');
     if (input.id) revalidatePath(`/admin/decks/${input.id}/edit`);
@@ -217,8 +196,10 @@ export async function deleteDeck(id: string) {
     throw new Error(`他のデッキ(${titles})から参照されているため削除できません。先にそちらの構成から外してください。`);
   }
 
-  const { error } = await supabase.from('problem_decks').delete().eq('id', id);
+  // RLS で消せないときはエラーにならず0件になるので、件数で確かめる
+  const { data: deleted, error } = await supabase.from('problem_decks').delete().eq('id', id).select('id');
   if (error) throw new Error(`デッキの削除に失敗しました: ${error.message}`);
+  if (!deleted || deleted.length === 0) throw new Error('デッキを削除できませんでした(権限がないか、すでに削除されています)');
 
   revalidatePath('/admin/decks');
   redirect('/admin/decks');
@@ -283,9 +264,3 @@ async function checkChildScopes(
   return null;
 }
 
-export async function listOrganizationsForAdmin(): Promise<{ id: string; name: string }[]> {
-  const { supabase, callerRole } = await verifyAdminOrTeacher();
-  if (callerRole !== 'admin') return [];
-  const { data } = await supabase.from('organizations').select('id, name').order('name');
-  return data || [];
-}

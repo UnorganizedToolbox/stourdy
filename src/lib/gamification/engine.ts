@@ -2,6 +2,7 @@ import { createClient } from "@/utils/supabase/server";
 import { ACHIEVEMENTS_DICT } from "./achievements";
 import { grantExp } from "./grant";
 import { jstDateStr, weekStartOf } from "@/lib/formatDate";
+import { achievementProgress, loadPomodoroCounts, type AchievementStats } from "./progress";
 
 // 一意制約に当たった(同時に実行された別の評価が先に記録した)
 const UNIQUE_VIOLATION = '23505';
@@ -21,45 +22,32 @@ export async function evaluateAchievements(userId: string) {
   const todayStr = jstDateStr();
   const startOfWeekStr = weekStartOf(todayStr);
 
-  const { data: allLogs, error: logsError } = await supabase
-    .from('student_activity_logs')
-    .select('activity_type, activity_date, metadata')
-    .eq('student_id', userId);
-  if (logsError) throw new Error(`活動の記録の取得に失敗しました: ${logsError.message}`);
+  // 以前は全期間の活動の記録を1回で取っていたため、1000行を超えると古い分が欠けて数え間違えた。
+  // 完了数は件数だけを数え、ミッションの受け取りは今週の分だけを取る。
+  const [counts, { data: rewardedRows, error: rewardedError }] = await Promise.all([
+    loadPomodoroCounts(supabase, userId, todayStr, startOfWeekStr),
+    supabase
+      .from('student_activity_logs')
+      .select('activity_date, metadata')
+      .eq('student_id', userId)
+      .eq('activity_type', 'MISSION_REWARDED')
+      .gte('activity_date', startOfWeekStr),
+  ]);
+  if (rewardedError) throw new Error(`ミッションの記録の取得に失敗しました: ${rewardedError.message}`);
 
-  const logs = allLogs || [];
-
-  // Grouped stats calculation
-  const stats = {
-    DAILY: { POMODORO_COUNT: 0 },
-    WEEKLY: { POMODORO_COUNT: 0 },
-    GENERAL: { 
-      POMODORO_COUNT: 0, 
-      LOGIN_STREAK: profile.current_streak_days || 0,
-      TOTAL_STUDY_HOURS: (profile.total_study_minutes || 0) / 60 
-    }
+  const stats: AchievementStats = {
+    ...counts,
+    loginStreakDays: profile.current_streak_days || 0,
+    totalStudyMinutes: profile.total_study_minutes || 0,
   };
 
   const rewardedToday: string[] = [];
   const rewardedThisWeek: string[] = [];
-
-  for (const log of logs) {
-    const isToday = log.activity_date === todayStr;
-    const isThisWeek = log.activity_date >= startOfWeekStr;
-
-    if (log.activity_type === 'POMODORO_COMPLETED') {
-      stats.GENERAL.POMODORO_COUNT++;
-      if (isThisWeek) stats.WEEKLY.POMODORO_COUNT++;
-      if (isToday) stats.DAILY.POMODORO_COUNT++;
-    }
-
-    if (log.activity_type === 'MISSION_REWARDED') {
-      const mId = log.metadata?.mission_id;
-      if (mId) {
-        if (isThisWeek) rewardedThisWeek.push(mId);
-        if (isToday) rewardedToday.push(mId);
-      }
-    }
+  for (const log of rewardedRows || []) {
+    const mId = log.metadata?.mission_id;
+    if (!mId) continue;
+    rewardedThisWeek.push(mId);
+    if (log.activity_date === todayStr) rewardedToday.push(mId);
   }
 
   // Get currently unlocked permanent achievements
@@ -75,22 +63,8 @@ export async function evaluateAchievements(userId: string) {
   const newlyUnlocked: any[] = [];
   const newlyRewardedMissions: string[] = [];
 
-  // Helper to resolve progress
-  const getProgress = (achieve: any) => {
-    switch (achieve.id) {
-      case 'TOTAL_STUDY_INFINITE': return stats.GENERAL.TOTAL_STUDY_HOURS;
-      case 'LOGIN_STREAK_INFINITE':
-      case 'LOGIN_STREAK_7': return stats.GENERAL.LOGIN_STREAK;
-      case 'TOTAL_TASKS_INFINITE': return stats.GENERAL.POMODORO_COUNT;
-      case 'DAILY_1_POMO': return stats.DAILY.POMODORO_COUNT;
-      case 'WEEKLY_7_POMO': return stats.WEEKLY.POMODORO_COUNT;
-      case 'WEEKLY_DAILY_5_DAYS': return 0; // Mocked for now
-      default: return 0;
-    }
-  };
-
   for (const achieve of Object.values(ACHIEVEMENTS_DICT)) {
-    const currentProgress = getProgress(achieve);
+    const currentProgress = achievementProgress(achieve.id, stats);
     
     // Process by Category
     if (achieve.category === 'DAILY') {

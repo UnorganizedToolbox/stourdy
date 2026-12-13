@@ -54,14 +54,22 @@ async function cleanupOldResolvedQuestions(studentId: string) {
     }
   }
 
+  // 質問を消せてから画像を消す(逆の順だと、質問の削除に失敗したときに画像だけが失われる)
   const adminClient = createAdminClient();
+  const { error: deleteError } = await adminClient
+    .from('questions')
+    .delete()
+    .in('id', toDelete.map(q => q.id))
+    .eq('student_uuid', studentId);
+  if (deleteError) {
+    console.error('Failed to delete old resolved questions', deleteError);
+    return;
+  }
+
   if (imagePaths.length > 0) {
     const { error: storageError } = await adminClient.storage.from('qa_images').remove(imagePaths);
     if (storageError) console.error('Failed to remove old QA images', storageError);
   }
-
-  const { error: deleteError } = await adminClient.from('questions').delete().in('id', toDelete.map(q => q.id));
-  if (deleteError) console.error('Failed to delete old resolved questions', deleteError);
 }
 
 // 質問箱の Q&A 操作は revalidatePath('/timer') を呼ばない。呼ぶとページ全体が取り直され、同じページの
@@ -108,8 +116,8 @@ export async function askQuestion(formData: FormData) {
   }
 
   // April Fools Easter Egg
-  const today = new Date();
-  const isAprilFirst = today.getMonth() === 3 && today.getDate() === 1;
+  // 4月1日かどうかは日本時間で判定する(サーバーは UTC)
+  const isAprilFirst = jstDateStr().slice(5) === '04-01';
   const isAprilFoolTag = title.includes('#Aprilfool') || body.includes('#Aprilfool');
 
   let image_url = null;
@@ -214,19 +222,14 @@ export async function replyToQuestion(formData: FormData) {
     image_url = filePath;
   }
 
-  const updatedReplies = [...(question.replies || []), {
-    role: 'student',
-    text: trimmed,
-    image_url,
-    created_at: new Date().toISOString(),
-  }];
+  // 読んで書き戻すと、教師の返信と同時のときに片方が消えるので、DB でその場に足す(20261213130000)
+  const { data: appended, error } = await supabase.rpc('append_question_reply', {
+    p_question_id: questionId,
+    p_reply: { role: 'student', text: trimmed, image_url, created_at: new Date().toISOString() },
+    p_status: 'open',
+  });
 
-  const { error } = await supabase.from('questions').update({
-    replies: updatedReplies,
-    status: 'open',
-  }).eq('id', questionId);
-
-  if (error) {
+  if (error || !appended) {
     console.error('Failed to reply to question', error);
     throw new Error('返信の送信に失敗しました');
   }

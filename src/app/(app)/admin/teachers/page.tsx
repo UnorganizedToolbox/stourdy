@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import { formatJstDate } from "@/lib/formatDate";
 import TeacherListClient, { type TeacherRow } from "./TeacherListClient";
@@ -12,9 +13,9 @@ export default async function TeachersPage() {
 
   const [{ data: profile }, { data: teachers }, { data: organizations }, { data: students }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
-    supabase.from('profiles').select('id, name, email, status, organization_id, created_at').eq('role', 'teacher').order('created_at', { ascending: true }),
+    fetchAllResult((from, to) => supabase.from('profiles').select('id, name, email, status, organization_id, created_at').eq('role', 'teacher').order('created_at', { ascending: true }).order('id').range(from, to)),
     supabase.from('organizations').select('id, name').order('name'),
-    supabase.from('profiles').select('organization_id').eq('role', 'student').eq('status', 'active'),
+    fetchAllResult((from, to) => supabase.from('profiles').select('organization_id').eq('role', 'student').eq('status', 'active').order('id').range(from, to)),
   ]);
   if (profile?.role !== 'admin') redirect('/admin');
 

@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import LoadErrorNotice from "../../../components/LoadErrorNotice";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Pencil } from "lucide-react";
@@ -27,17 +29,19 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  const [{ data: profile }, { data: assignment }, { data: attempts }] = await Promise.all([
+  const [{ data: profile }, { data: assignment }, { data: attempts, error: attemptsError }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
     supabase
       .from('problem_assignments')
       .select('id, organization_id, target_type, target_student_ids, target_organization_ids, delivery_mode, due_at, grading_mode, problem_decks:deck_id (title)')
       .eq('id', id)
       .single(),
-    supabase
+    fetchAllResult((from, to) => supabase
       .from('problem_attempts')
       .select('id, student_id, status, score, started_at, submitted_at')
-      .eq('assignment_id', id),
+      .eq('assignment_id', id)
+      .order('id')
+      .range(from, to)),
   ]);
   if (profile?.role !== 'admin' && profile?.role !== 'teacher') redirect('/');
   const isAdmin = profile.role === 'admin';
@@ -58,7 +62,7 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
   if (targetType === 'organization') targetQuery = targetQuery.eq('organization_id', assignment.organization_id);
   else if (targetType === 'organizations') targetQuery = targetQuery.in('organization_id', (assignment.target_organization_ids as string[]) || []);
   else if (targetType === 'students') targetQuery = targetQuery.in('id', (assignment.target_student_ids as string[]) || []);
-  const { data: targets } = await targetQuery.order('name');
+  const { data: targets, error: targetsError } = await fetchAllResult((from, to) => targetQuery.order('name').order('id').range(from, to));
 
   const attemptRows = (attempts || []) as AttemptRow[];
   const summary = summarizeSubmissions((targets || []).map(t => t.id), attemptRows);
@@ -103,6 +107,7 @@ export default async function AssignmentStatusPage(props: { params: Promise<{ id
           <Pencil className="w-3.5 h-3.5" /> 配信設定
         </Link>
       </div>
+      {(attemptsError || targetsError) && <LoadErrorNotice what="提出状況" />}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[

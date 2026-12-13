@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -17,7 +18,7 @@ export default async function OrganizationsPage() {
   // organizations・membersは互いに独立しているため並列に取得する
   const [{ data: organizations }, { data: members }] = await Promise.all([
     supabase.from('organizations').select('id, name, created_at, member_limit, ai_report_frozen').order('name'),
-    supabase.from('profiles').select('organization_id').eq('status', 'active').in('role', ['student', 'teacher']),
+    fetchAllResult((from, to) => supabase.from('profiles').select('organization_id').eq('status', 'active').in('role', ['student', 'teacher']).order('id').range(from, to)),
   ]);
 
   const memberCounts = new Map<string, number>();

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { NotebookPen, Pencil, Trash2 } from 'lucide-react';
 import { EXAM_CATEGORY_LABEL, subjectTrends, percentOf, type ExamCategory, type ExamRecord } from '@/lib/examRecords';
 import ScoreLineChart from '../components/ScoreLineChart';
+import { jstDateStr } from '@/lib/formatDate';
 import { saveExamRecord, deleteExamRecord } from './actions';
 
 interface FormState {
@@ -19,7 +20,7 @@ interface FormState {
   note: string;
 }
 
-const today = () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const today = () => jstDateStr();
 const emptyForm = (): FormState => ({ title: '', category: 'regular', subject: '', score: '', maxScore: '100', averageScore: '', takenOn: today(), note: '' });
 
 // テストの記録の入力・一覧・科目ごとの推移。生徒本人の /records と、教師・管理者の生徒詳細で使う

@@ -4,55 +4,52 @@ import { useState } from 'react';
 import { ACHIEVEMENTS_DICT, isWithinActiveWindow } from '@/lib/gamification/achievements';
 import { Trophy, Star, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { achievementProgress, infiniteTiers, unlockedTierCount, type AchievementStats } from '@/lib/gamification/progress';
 
 interface Props {
-  profile: any;
   unlockedIds: string[];
+  stats: AchievementStats;
 }
 
-export default function AchievementsClient({ profile, unlockedIds }: Props) {
+export default function AchievementsClient({ unlockedIds, stats }: Props) {
   const [activeTab, setActiveTab] = useState<'GENERAL' | 'EVENT'>('GENERAL');
 
   // Filter and enrich achievements
   const sortedAchievements = Object.values(ACHIEVEMENTS_DICT)
     .filter(a => a.category === activeTab)
     .filter(a => {
-      const isCompleted = unlockedIds.includes(a.id);
+      const isCompleted = unlockedIds.includes(a.id) || unlockedTierCount(a.id, unlockedIds) > 0;
       if (isCompleted || !a.activeWindow) return true;
       // 未達成のイベント実績は、期間外は一覧から隠す
       return isWithinActiveWindow(a.activeWindow);
     })
     .map(achieve => {
+      // 進み具合は報酬の評価(engine.ts)と同じ数え方(src/lib/gamification/progress.ts)
+      const progress = achievementProgress(achieve.id, stats);
+
+      // 段階のある実績は、記録は `${id}_tier_${n}` で残る。常に次の段階があるので「次の段階まで」を見せる
+      if (achieve.isInfinite) {
+        const { nextTarget } = infiniteTiers(achieve, progress);
+        const tiers = unlockedTierCount(achieve.id, unlockedIds);
+        return {
+          ...achieve,
+          isCompleted: false,
+          tiersUnlocked: tiers,
+          currentProgress: progress,
+          targetProgress: nextTarget,
+          progressPercent: (progress / nextTarget) * 100,
+        };
+      }
+
       const isCompleted = unlockedIds.includes(achieve.id);
-      
-      // Calculate progress based on profile data (simplified for UI)
-      let currentProgress = 0;
-      switch(achieve.id) {
-        case 'TOTAL_STUDY_INFINITE':
-          currentProgress = (profile?.total_study_minutes || 0) / 60;
-          break;
-        case 'LOGIN_STREAK_INFINITE':
-        case 'LOGIN_STREAK_7':
-          currentProgress = profile?.current_streak_days || 0;
-          break;
-        case 'TOTAL_TASKS_INFINITE':
-          currentProgress = 0; // Mocked
-          break;
-      }
-      
-      if (isCompleted) {
-        currentProgress = achieve.maxProgress;
-      } else {
-        currentProgress = Math.min(currentProgress, achieve.maxProgress);
-      }
-      
-      const progressPercent = (currentProgress / achieve.maxProgress) * 100;
-      
+      const currentProgress = isCompleted ? achieve.maxProgress : Math.min(progress, achieve.maxProgress);
       return {
         ...achieve,
         isCompleted,
+        tiersUnlocked: 0,
         currentProgress,
-        progressPercent
+        targetProgress: achieve.maxProgress,
+        progressPercent: (currentProgress / achieve.maxProgress) * 100,
       };
     })
     .sort((a, b) => {
@@ -143,6 +140,11 @@ export default function AchievementsClient({ profile, unlockedIds }: Props) {
                         獲得済み称号
                       </span>
                     )}
+                    {achieve.tiersUnlocked > 0 && (
+                      <span className="text-[10px] font-bold text-amber-500 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800/50">
+                        {achieve.tiersUnlocked}段階達成
+                      </span>
+                    )}
                   </div>
                   
                   <p className="text-sm text-slate-500 dark:text-slate-400 mb-3">
@@ -158,7 +160,7 @@ export default function AchievementsClient({ profile, unlockedIds }: Props) {
                         />
                       </div>
                       <span className="text-xs font-mono font-bold text-slate-500 min-w-[60px] text-right">
-                        {Math.floor(achieve.currentProgress)} / {achieve.maxProgress} <span className="text-[10px] text-slate-400">{achieve.unit}</span>
+                        {Math.floor(achieve.currentProgress)} / {achieve.targetProgress} <span className="text-[10px] text-slate-400">{achieve.unit}</span>
                       </span>
                     </div>
                   )}

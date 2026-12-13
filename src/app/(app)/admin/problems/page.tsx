@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
+import { fetchAllResult } from "@/lib/fetchAll";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Plus, Send } from "lucide-react";
@@ -13,10 +14,12 @@ export default async function ProblemTemplatesPage(props: { searchParams: Promis
 
   const [{ data: profile }, { data: templates }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user?.id).single(),
-    supabase
+    fetchAllResult((from, to) => supabase
       .from('problem_templates')
       .select('id, title, created_at, organization_id, organizations:organization_id (name)')
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to)),
   ]);
   if (profile?.role !== 'admin' && profile?.role !== 'teacher') redirect('/');
   const isAdmin = profile.role === 'admin';

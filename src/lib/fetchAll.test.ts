@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fetchAll } from './generate';
+import { fetchAll, fetchAllResult, chunk } from './fetchAll';
 
 // サーバーが1回に返す行数を、こちらの頼んだ数(1000)より少なく制限していても、空のページが返るまで取り続けること
 function fakeTable(total: number, serverMaxRows: number) {
@@ -38,5 +38,31 @@ describe('fetchAll', () => {
       ? { data: Array.from({ length: 1000 }, (_, i) => ({ id: i })), error: null }
       : { data: null, error: { message: 'timeout' } });
     await expect(fetchAll(page, '生徒')).rejects.toThrow('生徒の取得に失敗しました: timeout');
+  });
+});
+
+describe('chunk', () => {
+  it('決まった大きさで分け、端数は最後に入れる', () => {
+    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+  });
+
+  it('空なら空', () => {
+    expect(chunk([], 200)).toEqual([]);
+  });
+});
+
+describe('fetchAllResult', () => {
+  it('失敗したら data を null にして error を返す(例外にしない)', async () => {
+    const page = async () => ({ data: null, error: { message: 'timeout' } });
+    expect(await fetchAllResult(page)).toEqual({ data: null, error: { message: 'timeout' } });
+  });
+
+  it('成功したら全ページを1つにまとめる', async () => {
+    const rows = Array.from({ length: 2500 }, (_, i) => i);
+    const page = async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null });
+    const { data, error } = await fetchAllResult(page);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(2500);
+    expect(data?.[2499]).toBe(2499);
   });
 });

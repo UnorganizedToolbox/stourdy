@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import GamePortalClient from "./GamePortalClient";
 import { loadEffectiveRules } from "@/lib/rulesLoader";
 import { jstDateStr, weekStartOf } from "@/lib/formatDate";
+import { loadPomodoroCounts } from "@/lib/gamification/progress";
 
 export default async function GamePortalPage() {
   const supabase = await createClient();
@@ -22,18 +23,13 @@ export default async function GamePortalPage() {
   const [
     { data: profile },
     { data: achievements },
-    { count: dailyPomoCount },
-    { count: weeklyPomoCount },
+    pomodoroCounts,
     { data: rewardedData },
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase.from('student_achievements').select('achievement_id').eq('student_id', user.id),
-    // Daily Pomo Count
-    supabase.from('student_activity_logs').select('id', { count: 'exact', head: true })
-      .eq('student_id', user.id).eq('activity_type', 'POMODORO_COMPLETED').eq('activity_date', todayStr),
-    // Weekly Pomo Count
-    supabase.from('student_activity_logs').select('id', { count: 'exact', head: true })
-      .eq('student_id', user.id).eq('activity_type', 'POMODORO_COMPLETED').gte('activity_date', startOfWeekStr),
+    // 完了数(全期間・今日・今週)。報酬の評価(engine.ts)と同じ数え方
+    loadPomodoroCounts(supabase, user.id, todayStr, startOfWeekStr),
     // Get rewarded missions
     supabase.from('student_activity_logs').select('metadata, activity_date')
       .eq('student_id', user.id).eq('activity_type', 'MISSION_REWARDED').gte('activity_date', startOfWeekStr),
@@ -50,8 +46,7 @@ export default async function GamePortalPage() {
   const rewardedThisWeek = rewardedData?.map(r => r.metadata?.mission_id) || [];
 
   const activityStats = {
-    dailyPomoCount: dailyPomoCount || 0,
-    weeklyPomoCount: weeklyPomoCount || 0,
+    ...pomodoroCounts,
     rewardedToday,
     rewardedThisWeek
   };

@@ -1,6 +1,6 @@
 'use server'
 
-import { createClient } from "@/utils/supabase/server";
+import { requireStaff } from "@/lib/auth/staff";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { validateTemplate } from "@/lib/cbt/validate";
@@ -9,21 +9,7 @@ import { renderProblem } from "@/lib/cbt/render";
 import { renderTypstToSvg } from "@/lib/typst";
 import type { VariableDef, VarType, TemplateKind, SubQuestionDef, PairItem } from "@/lib/cbt/types";
 
-async function verifyAdminOrTeacher() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('ログインしていません');
-
-  const { data: profile } = await supabase.from('profiles').select('role, organization_id').eq('id', user.id).single();
-  if (profile?.role !== 'admin' && profile?.role !== 'teacher') throw new Error('権限がありません');
-
-  return {
-    supabase,
-    userId: user.id,
-    callerRole: profile.role as 'admin' | 'teacher',
-    callerOrgId: profile.organization_id as string | null,
-  };
-}
+const verifyAdminOrTeacher = requireStaff;
 
 export interface TemplateInput {
   id?: string;
@@ -232,11 +218,13 @@ export async function deleteTemplate(id: string) {
     throw new Error(`${parts.join('と')}で使われているため削除できません。先にそちらから外してください。`);
   }
 
-  const { error } = await supabase.from('problem_templates').delete().eq('id', id);
+  // RLS で消せないときはエラーにならず0件になるので、件数で確かめる
+  const { data: deleted, error } = await supabase.from('problem_templates').delete().eq('id', id).select('id');
   if (error) {
     console.error('Failed to delete problem template', error);
     throw new Error(`テンプレートの削除に失敗しました: ${error.message}`);
   }
+  if (!deleted || deleted.length === 0) throw new Error('テンプレートを削除できませんでした(権限がないか、すでに削除されています)');
 
   revalidatePath('/admin/problems');
   redirect('/admin/problems');
@@ -307,10 +295,3 @@ export async function previewTemplate(input: PreviewInput): Promise<PreviewResul
   return { ok: true, svg: typstResult.svg, values: resolved.values };
 }
 
-export async function listOrganizationsForAdmin(): Promise<{ id: string; name: string }[]> {
-  const { supabase, callerRole } = await verifyAdminOrTeacher();
-  if (callerRole !== 'admin') return [];
-
-  const { data } = await supabase.from('organizations').select('id, name').order('name');
-  return data || [];
-}

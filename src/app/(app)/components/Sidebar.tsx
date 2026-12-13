@@ -1,6 +1,7 @@
 'use client'
 
 import Link from "next/link";
+import { calc_Lv_from_EXP } from '@/lib/gamification/level';
 import { CONTACT_EMAIL } from "@/lib/siteConfig";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -57,8 +58,10 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
   };
 
   // 簡易的な必要EXP計算（とりあえず二次関数的に）
-  const requiredExp = level * level * 100;
-  const progressPercent = Math.min(100, Math.max(0, (exp / requiredExp) * 100));
+  // exp は累計。バーと数字は「今のレベルの中で貯めた分 / 次のレベルに必要な分」で見せる
+  // (以前は累計を今のレベルの必要量で割っていたので、Lv.2 以上で常に満タン近くに見えていた)
+  const { currentExp, requiredExp } = calc_Lv_from_EXP(exp);
+  const progressPercent = Math.min(100, Math.max(0, (currentExp / requiredExp) * 100));
 
   // ラベル(span)をアニメーションで出し入れする。個々のspanに手を入れず、
   // 親要素にまとめて適用する(バッジ等も含めすべてのspanが対象)。
@@ -81,7 +84,7 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-center mb-1.5">
                       <p className="text-xs font-bold text-brand-700 dark:text-brand-300 truncate pr-2">ゲームポータル <Gamepad2 className="inline w-3 h-3 ml-0.5 opacity-70" /></p>
-                      <span className="text-[9px] text-brand-600/70 dark:text-brand-400/70 font-mono">{exp}/{requiredExp}</span>
+                      <span className="text-[9px] text-brand-600/70 dark:text-brand-400/70 font-mono">{currentExp}/{requiredExp}</span>
                     </div>
                     <div className="w-full bg-brand-200/60 dark:bg-brand-900/50 rounded-full h-1.5 overflow-hidden">
                       <div className="bg-brand-500 h-full rounded-full transition-all duration-500" style={{ width: `${progressPercent}%` }}></div>
@@ -189,7 +192,7 @@ export default function Sidebar({ role, level = 1, exp = 0, gamificationDisabled
         )}
 
         <div className="px-4 py-1 text-right">
-          <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono font-bold">v0.0.59.11</span>
+          <span className="text-[10px] text-slate-300 dark:text-slate-700 font-mono font-bold">v0.0.59.12</span>
         </div>
       </div>
     </div>

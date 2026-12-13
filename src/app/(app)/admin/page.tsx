@@ -1,4 +1,5 @@
 import { signQaImages } from "@/lib/qaImages";
+import { fetchAllResult } from "@/lib/fetchAll";
 export const dynamic = "force-dynamic";
 import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
@@ -17,7 +18,7 @@ export default async function AdminDashboard() {
   // admin/teacherアクセスでは直列3回→並列1回分のレイテンシに短縮できる)
   const [{ data: profile }, { data: students }, { data: allQuestions }] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user?.id).single(),
-    supabase.from('profiles').select('*').eq('role', 'student').order('created_at', { ascending: false }),
+    fetchAllResult((from, to) => supabase.from('profiles').select('*').eq('role', 'student').order('created_at', { ascending: false }).order('id').range(from, to)),
     supabase.from('questions').select(`
       *,
       profiles:student_uuid (name, student_id)

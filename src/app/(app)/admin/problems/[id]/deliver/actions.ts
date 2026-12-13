@@ -1,24 +1,11 @@
 'use server'
 
 import { createClient } from "@/utils/supabase/server";
+import { requireStaff } from "@/lib/auth/staff";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-async function verifyAdminOrTeacher() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('ログインしていません');
-
-  const { data: profile } = await supabase.from('profiles').select('role, organization_id').eq('id', user.id).single();
-  if (profile?.role !== 'admin' && profile?.role !== 'teacher') throw new Error('権限がありません');
-
-  return {
-    supabase,
-    userId: user.id,
-    callerRole: profile.role as 'admin' | 'teacher',
-    callerOrgId: profile.organization_id as string | null,
-  };
-}
+const verifyAdminOrTeacher = requireStaff;
 
 // organization: 配信した教師の団体の全員(教師用) / organizations: チェックした団体の全員(管理者用)
 export type TargetType = 'organization' | 'organizations' | 'students' | 'all';
@@ -47,6 +34,15 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
     const { supabase, userId, callerRole, callerOrgId } = await verifyAdminOrTeacher();
 
     let deckId: string;
+    // 単一テンプレートの配信で作った非表示のデッキ。後で失敗したら消す(孤立したデッキを残さない)
+    let implicitDeckId: string | null = null;
+    const fail = async (error: string): Promise<CreateAssignmentResult> => {
+      if (implicitDeckId) {
+        const { error: cleanupError } = await supabase.from('problem_decks').delete().eq('id', implicitDeckId);
+        if (cleanupError) console.error('Failed to remove implicit deck', cleanupError);
+      }
+      return { ok: false, error };
+    };
 
     if (input.templateId) {
       const { data: template } = await supabase
@@ -69,6 +65,7 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
         is_implicit: true,
       }).select('id').single();
       if (deckError || !implicitDeck) return { ok: false, error: `内部デッキの作成に失敗しました: ${deckError?.message}` };
+      implicitDeckId = implicitDeck.id;
 
       const { error: itemError } = await supabase.from('deck_items').insert({
         parent_deck_id: implicitDeck.id,
@@ -77,7 +74,7 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
         child_template_id: input.templateId,
         weight: 1,
       });
-      if (itemError) return { ok: false, error: `内部デッキの構成に失敗しました: ${itemError.message}` };
+      if (itemError) return fail(`内部デッキの構成に失敗しました: ${itemError.message}`);
 
       deckId = implicitDeck.id;
     } else if (input.deckId) {
@@ -97,7 +94,7 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
     }
 
     const targetError = await checkTarget(supabase, callerRole, callerOrgId, input);
-    if (targetError) return { ok: false, error: targetError };
+    if (targetError) return fail(targetError);
 
     // 教師の配信は教師の団体に属する(RLS で同じ団体の教師だけが管理できる)。管理者の配信は団体に属さない。
     const { data, error } = await supabase.from('problem_assignments').insert({
@@ -114,7 +111,7 @@ export async function createAssignment(input: AssignmentInput): Promise<CreateAs
 
     if (error) {
       console.error('Failed to create assignment', error);
-      return { ok: false, error: `配信の作成に失敗しました: ${error.message}` };
+      return fail(`配信の作成に失敗しました: ${error.message}`);
     }
 
     revalidatePath('/admin/assignments');
@@ -214,26 +211,15 @@ async function checkTarget(
 export async function deleteAssignment(id: string) {
   const { supabase } = await verifyAdminOrTeacher();
 
-  const { error } = await supabase.from('problem_assignments').delete().eq('id', id);
+  // RLS で消せない配信(他の団体のもの)は、エラーにならず0件になるので、件数で確かめる
+  const { data: deleted, error } = await supabase.from('problem_assignments').delete().eq('id', id).select('id');
   if (error) {
     console.error('Failed to delete assignment', error);
     throw new Error(`配信の削除に失敗しました: ${error.message}`);
   }
+  if (!deleted || deleted.length === 0) throw new Error('配信が見つからないか、削除する権限がありません');
 
   revalidatePath('/admin/assignments');
   redirect('/admin/assignments');
 }
 
-export async function listOrganizationStudents(organizationId: string): Promise<{ id: string; name: string; student_id: string }[]> {
-  const { supabase } = await verifyAdminOrTeacher();
-
-  const { data } = await supabase
-    .from('profiles')
-    .select('id, name, student_id')
-    .eq('organization_id', organizationId)
-    .eq('role', 'student')
-    .eq('status', 'active')
-    .order('name');
-
-  return data || [];
-}

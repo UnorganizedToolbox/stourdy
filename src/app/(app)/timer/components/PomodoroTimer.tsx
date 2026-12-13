@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { logPomodoro, logPomodoroEvent, getTodayPomoCount, logStudySession } from '../actions';
 import { cn } from '@/lib/utils';
+import { jstDateStr, startOfJstDayISO } from '@/lib/formatDate';
 import { PartyPopper, Lock } from 'lucide-react';
 import { getSoundPref, getBgmPref, renderAlarmBlobUrl, renderNoiseBlobUrl, type SoundType, type BgmType, type NoiseType } from '@/lib/pomodoroAudio';
 import { getSubjectOptions, OTHER_SUBJECT, type GradeLevel } from '@/lib/subjects';
@@ -62,6 +63,8 @@ type PersistedState = {
   // 再度COMPLETEしてしまう「幽霊ポモドーロ」(二重カウント・二重EXP付与)が発生していた。
   showRatingModal: boolean;
   dateKey: string;
+  // この作業の予定時間(秒)。学習時間として記録する分数に使う(実験モードでは25分とは限らない)
+  workScheduledSeconds?: number | null;
 };
 
 // ローカル日付(YYYY-MM-DD)。実行中セッション等の繰り越し判定に使う。
@@ -70,15 +73,13 @@ type PersistedState = {
 // 日をまたいでも古い回数が残り続けたり、逆にこの日付判定を追加した際に
 // 「今日保存されたが日付情報を持たない古い形式のデータ」を一律「古い」と
 // 誤判定して今日の分まで0にリセットしてしまう問題があった)。
+// 「今日」は端末の時刻帯ではなく日本時間で区切る(サーバー側の集計と同じ区切りにする)
 function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return jstDateStr();
 }
 
 function startOfTodayISO(): string {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
+  return startOfJstDayISO();
 }
 
 function loadPersistedState(): PersistedState | null {
@@ -150,6 +151,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
   const [bgmType] = useState<BgmType>(() => getBgmPref());
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [workScheduledSeconds, setWorkScheduledSeconds] = useState<number | null>(null);
   const [awaitingDecision, setAwaitingDecision] = useState(false);
   const [autoEndedNotice, setAutoEndedNotice] = useState<string | null>(null);
   const hasHydratedRef = useRef(false);
@@ -328,6 +330,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
         } else {
           setMode(saved.mode);
           setSessionId(saved.sessionId);
+          setWorkScheduledSeconds(saved.workScheduledSeconds ?? null);
           setTargetEndTime(saved.targetEndTime);
           setTimeLeft(Math.max(0, Math.round((saved.targetEndTime - now) / 1000)));
           setIsRunning(true);
@@ -336,6 +339,7 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
         setMode(saved.mode);
         setTimeLeft(saved.timeLeft);
         setSessionId(saved.sessionId);
+        setWorkScheduledSeconds(saved.workScheduledSeconds ?? null);
         setAwaitingDecision(saved.awaitingDecision);
         // 集中度評価モーダルの表示中にリロードされた場合、これを復元しないと
         // 「評価待ち」であることを見失い、素の「開始」ボタン(timeLeft=0のまま同じ
@@ -366,8 +370,8 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
   // (pomoCountは含めない。常にDBが正のため)
   useEffect(() => {
     if (!hasHydratedRef.current) return;
-    savePersistedState({ mode, targetEndTime, isRunning, timeLeft, sessionId, awaitingDecision, showRatingModal, dateKey: todayKey() });
-  }, [mode, targetEndTime, isRunning, timeLeft, sessionId, awaitingDecision, showRatingModal]);
+    savePersistedState({ mode, targetEndTime, isRunning, timeLeft, sessionId, awaitingDecision, showRatingModal, dateKey: todayKey(), workScheduledSeconds });
+  }, [mode, targetEndTime, isRunning, timeLeft, sessionId, awaitingDecision, showRatingModal, workScheduledSeconds]);
 
 
   // Setup Web Worker for accurate background timing (bypasses iOS Safari throttling)
@@ -497,7 +501,9 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
     setAwaitingDecision(true);
 
     // 記録とレベルアップ判定はバックグラウンドで実行し、結果が来たらモーダルで通知する
-    logPomodoro(effectiveSubject, 25, rating, undefined, sessionId ?? undefined)
+    // 学習時間は、この作業の予定時間(完了=予定時間ぶん動いた)。分からなければ従来どおり25分
+    const workMinutes = workScheduledSeconds ? Math.round(workScheduledSeconds / 60) : 25;
+    logPomodoro(effectiveSubject, workMinutes, rating, undefined, sessionId ?? undefined)
       .then((res) => {
         if (res?.levelUp) setLevelUpData(res.levelUp);
       })
@@ -536,6 +542,8 @@ export default function PomodoroTimer({ gradeLevel, experimentEnabled = false }:
       const sid = isFreshSegment ? crypto.randomUUID() : sessionId!;
       if (isFreshSegment) setSessionId(sid);
       const startTimeLeft = needsFreshStart ? resolveDuration(mode) : timeLeft;
+      // 新しい作業の始まりで予定時間を覚えておく(一時停止からの再開では残り時間なので上書きしない)
+      if (isFreshSegment && mode === 'WORK') setWorkScheduledSeconds(startTimeLeft);
       if (needsFreshStart) setTimeLeft(startTimeLeft);
       setAwaitingDecision(false);
       setAutoEndedNotice(null); // 新しく始めたら「自動終了しました」の表示は消す

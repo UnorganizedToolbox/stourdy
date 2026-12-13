@@ -7,6 +7,7 @@ import {
   type PomodoroAnalytics,
   type PomodoroEventRow,
 } from './pomodoroAnalytics';
+import { fetchAllResult, chunk } from './fetchAll';
 
 type ServerSupabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -88,20 +89,24 @@ export async function countCompletedWorkByStudent(
   const counts = new Map<string, number>();
   if (studentIds.length === 0) return counts;
 
-  const { data, error } = await supabase
-    .from('pomodoro_events')
-    .select('student_uuid')
-    .in('student_uuid', studentIds)
-    .eq('mode', 'WORK')
-    .eq('event_type', 'COMPLETE')
-    .gte('created_at', sinceISO);
+  for (const ids of chunk(studentIds)) {
+    const { data, error } = await fetchAllResult<{ student_uuid: string }>((from, to) => supabase
+      .from('pomodoro_events')
+      .select('student_uuid')
+      .in('student_uuid', ids)
+      .eq('mode', 'WORK')
+      .eq('event_type', 'COMPLETE')
+      .gte('created_at', sinceISO)
+      .order('id')
+      .range(from, to));
 
-  if (error) {
-    console.error('Failed to count completed pomodoros by student', error);
-    return counts;
-  }
-  for (const row of (data as { student_uuid: string }[] | null) ?? []) {
-    counts.set(row.student_uuid, (counts.get(row.student_uuid) ?? 0) + 1);
+    if (error) {
+      console.error('Failed to count completed pomodoros by student', error);
+      return counts;
+    }
+    for (const row of data ?? []) {
+      counts.set(row.student_uuid, (counts.get(row.student_uuid) ?? 0) + 1);
+    }
   }
   return counts;
 }
